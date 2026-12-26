@@ -8,10 +8,12 @@ import "@fontsource/barlow-semi-condensed/600.css";
 import "@fontsource/barlow-semi-condensed/700.css";
 import "./globals.css";
 
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
+
 export const metadata: Metadata = {
   title: "Pantau Kereta · Peta & Jadwal Kereta Indonesia",
   description: "Peta, papan keberangkatan, dan perencana perjalanan KRL, MRT, LRT, KA Bandara, Whoosh, dan KA antarkota. Posisi dihitung dari jadwal.",
-  icons: { icon: "/icon.svg" },
+  icons: { icon: `${basePath}/icon.svg` },
 };
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#111418" };

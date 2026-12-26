@@ -305,7 +305,7 @@ function initMap() {
       };
       for (const id of ['tr-c', 'car-c']) { map.on('mousemove', id, hov); map.on('mouseleave', id, () => hoverPop.remove()); }
     }
-    map.on('dragstart', () => { if (S.follow) { S.follow = false; toast('Berhenti mengikuti kereta'); render(true); } if (gpsFollow) { gpsFollow = false; const bl = $('#b-locate'); if (bl) { bl.setAttribute('aria-pressed', 'false'); bl.dataset.gps = gpsWatchId != null ? 'active' : ''; } } });
+    map.on('dragstart', () => { if (S.follow) { setTrainFollow(false); toast('Berhenti mengikuti kereta'); render(true); } if (gpsFollow) setGpsFollow(false); });
     map.on('moveend', () => writeHash());
     applyLayers();
     if (S.detail) focusDetail(false);
@@ -421,7 +421,7 @@ function drawTrains(run) {
   if (cars || drawTrains.hadCars) map.getSource('cars').setData(FC(cfe));
   drawTrains.hadCars = cars;
   train3d?.setCars(models);
-  if (S.follow && selRun && !map.isMoving()) map.jumpTo({ center: selRun.mid || selRun.s.p });
+  if (S.follow && !gpsFollow && selRun && !map.isMoving()) map.jumpTo({ center: selRun.mid || selRun.s.p });
   if (S.card && selRun && selRun.trip.id === S.card.id) cardPop.setLngLat(selRun.s.p);
 }
 
@@ -495,7 +495,7 @@ function topView(id, date) {
   $('#b-3d').setAttribute('aria-pressed', 'true');
   if (map.getLayer('b3d')) map.setLayoutProperty('b3d', 'visibility', 'visible');
   map.easeTo({ center: st.p, zoom: 18.9, pitch: 64, bearing: st.bearing + 58, padding: { top: 0, bottom: 0, left: 0, right: 0 }, offset: [0, innerWidth < 760 ? -70 : 0], duration: 1600 });
-  map.once('moveend', () => { S.follow = true; });
+  map.once('moveend', () => { setTrainFollow(true); });
   writeHash(true);
 }
 function showCard(id, date) {
@@ -791,8 +791,9 @@ function beginShare(id, date) {
   $('#about').hidden = true;
   if (err) return toast(err);
   if (S.at) { S.at = null; S.simJ = null; }
+  setGpsFollow(false);
+  setTrainFollow(false);
   closeCard(); open('train', id, { date: f.trip.date }); sheetTo('peek'); drawShareBar();
-  S.follow = true;
 }
 /** "I'm on a train": match GPS fix against active trains within 120 m of track before starting 2-point motion verification. */
 function ride() {
@@ -1184,7 +1185,7 @@ function drawJourney(j, fit) {
 }
 function simulateJourney(j) {
   setClock(j.date, j.dep - 90, 60);
-  S.follow = true; S.simJ = j;
+  setTrainFollow(true); S.simJ = j;
   drawJourney(j, false);
   const first = j.legs.find((l) => !l.walk);
   map.flyTo({ center: E.pos(first.from), zoom: Math.max(map.getZoom(), 13), padding: padding(), duration: 900 });
@@ -1397,6 +1398,21 @@ function netState() { const off = navigator.onLine === false; $('#banner').hidde
 
 let gpsWatchId = null, gpsFollow = false, meTarget = null, meDisplay = null, meAcc = 25;
 
+function setGpsFollow(on) {
+  gpsFollow = !!on;
+  if (gpsFollow) { S.follow = false; S.simJ = null; }
+  const bl = $('#b-locate');
+  if (bl) {
+    bl.setAttribute('aria-pressed', String(gpsFollow));
+    bl.dataset.gps = gpsFollow ? 'follow' : gpsWatchId != null ? 'active' : '';
+  }
+}
+
+function setTrainFollow(on) {
+  S.follow = !!on;
+  if (S.follow && gpsFollow) setGpsFollow(false);
+}
+
 function applyGpsFix(pos) {
   const p = [pos.coords.longitude, pos.coords.latitude];
   S.me = p;
@@ -1420,16 +1436,14 @@ function updateMeMarker(z) {
   const dx = meTarget[0] - meDisplay[0], dy = meTarget[1] - meDisplay[1];
   if (Math.abs(dx) > 1e-7 || Math.abs(dy) > 1e-7) {
     meDisplay = [meDisplay[0] + dx * 0.22, meDisplay[1] + dy * 0.22];
-    if (gpsFollow && map) map.easeTo({ center: meDisplay, duration: 250 });
+    if (gpsFollow && !S.follow && map && !map.isMoving()) map.jumpTo({ center: meDisplay });
   }
   pushMeGeo(z);
 }
 
 function startGpsWatch({ follow = true, openNear = false, silent = false } = {}) {
   if (!navigator.geolocation) { if (!silent) toast('Browser ini tidak bisa membaca lokasi'); return; }
-  gpsFollow = follow;
-  const bl = $('#b-locate');
-  if (bl) { bl.setAttribute('aria-pressed', String(follow)); bl.dataset.gps = follow ? 'follow' : 'active'; }
+  setGpsFollow(follow);
   let first = true;
   if (gpsWatchId != null) {
     if (meTarget) {
@@ -1444,16 +1458,14 @@ function startGpsWatch({ follow = true, openNear = false, silent = false } = {})
       applyGpsFix(pos);
       if (first) {
         first = false;
-        if (follow && map) map.easeTo({ center: meTarget, zoom: Math.max(map.getZoom(), 14), duration: 600 });
+        if (gpsFollow && map) map.easeTo({ center: meTarget, zoom: Math.max(map.getZoom(), 14), duration: 600 });
         if (openNear) open('near', 'me', { p: meTarget, label: 'Di dekatmu' });
       }
     },
     (e) => {
       if (e.code === 1) {
         if (gpsWatchId != null) { navigator.geolocation.clearWatch(gpsWatchId); gpsWatchId = null; }
-        gpsFollow = false;
-        const bl = $('#b-locate');
-        if (bl) { bl.setAttribute('aria-pressed', 'false'); bl.dataset.gps = ''; }
+        setGpsFollow(false);
         if (!silent) toast('Izin lokasi ditolak. Nyalakan di pengaturan browser.');
       } else if (!silent && first) {
         toast('Mencari sinyal GPS…');
@@ -1551,13 +1563,13 @@ function bindUI() {
     else if (a === 'top-view') topView(S.detail.id, S.detail.date);
     else if (a === 'run-all' || a === 'run-only') { S.onlyRun = a === 'run-only'; render(true); }
     else if (a === 'all-trips') { S.allTrips = !S.allTrips; render(true); }
-    else if (a === 'card-follow') { S.follow = !S.follow; if (S.follow) { const f = E.find(S.card.id, clock(), S.card.date); const st = f && E.state(f.trip, f.t); if (st) map.easeTo({ center: st.p, zoom: Math.max(map.getZoom(), 13), duration: 600 }); } toast(S.follow ? 'Peta ikut bergerak bersama kereta ini' : 'Berhenti mengikuti'); tick(); }
+    else if (a === 'card-follow') { setTrainFollow(!S.follow); if (S.follow) { const f = E.find(S.card.id, clock(), S.card.date); const st = f && E.state(f.trip, f.t); if (st) map.easeTo({ center: st.p, zoom: Math.max(map.getZoom(), 13), duration: 600 }); } toast(S.follow ? 'Peta ikut bergerak bersama kereta ini' : 'Berhenti mengikuti'); tick(); }
     else if (a === 'back') back();
     else if (a === 'ride') ride();
     else if (a === 'surprise') surprise();
     else if (a === 'share-start') beginShare(t.dataset.id, t.dataset.date);
-    else if (a === 'share-stop') { const ok = !!sharing()?.verified; stopShare(); drawShareBar(); toast(ok ? 'GPS dimatikan · kalibrasi posisi tetap aktif hingga 3 jam.' : 'Verifikasi posisi dihentikan.'); }
-    else if (a === 'share-retract') { retractShare(); drawShareBar(); toast('Laporan posisi dibatalkan.'); }
+    else if (a === 'share-stop') { const ok = !!sharing()?.verified; stopShare(); setTrainFollow(false); drawShareBar(); toast(ok ? 'GPS dimatikan · kalibrasi posisi tetap aktif hingga 3 jam.' : 'Verifikasi posisi dihentikan.'); }
+    else if (a === 'share-retract') { retractShare(); setTrainFollow(false); drawShareBar(); toast('Laporan posisi dibatalkan.'); }
     else if (a === 'theme') { try { localStorage.setItem('pantau-kereta:theme', DARK ? 'light' : 'dark'); } catch {} location.reload(); }
     else if (a === 'about') aboutSheet();
     else if (a === 'about-close') $('#about').hidden = true;
@@ -1581,13 +1593,13 @@ function bindUI() {
       const f = E.find(S.detail.id, clock(), S.detail.date); if (!f) return;
       const st = E.state(f.trip, f.t);
       setClock(f.trip.date, st && f.t >= f.trip.start ? f.t : f.trip.start - 60, isKA(lineOf(f.trip.line)) ? 120 : 30);
-      S.follow = true; toast(`Diputar ${S.at.speed}× lebih cepat · peta ikut kereta`); render(true); tick(); writeHash(false);
+      setTrainFollow(true); toast(`Diputar ${S.at.speed}× lebih cepat · peta ikut kereta`); render(true); tick(); writeHash(false);
     }
     else if (a === 'sim-stop') { S.at = null; S.simJ = null; S.follow = false; actT = 0; toast('Kembali ke waktu sekarang'); writeHash(false); render(true); tick(); }
     else if (a === 'jpl-on') { setJPL(true); loadJPL().then(() => render()).catch(() => {}); }
     else if (a === 'layers-close') { $('#layers').hidden = true; $('#b-layers').setAttribute('aria-pressed', 'false'); }
     else if (a === 'fav') { S.fav = S.fav === S.detail.id ? null : S.detail.id; LS.set('fav', S.fav); toast(S.fav ? 'Disimpan sebagai stasiunku' : 'Stasiunku dilepas'); render(true); }
-    else if (a === 'follow') { S.follow = !S.follow; toast(S.follow ? 'Peta ikut bergerak bersama kereta ini' : 'Berhenti mengikuti'); render(true); if (S.follow) sheetTo('peek'); }
+    else if (a === 'follow') { setTrainFollow(!S.follow); toast(S.follow ? 'Peta ikut bergerak bersama kereta ini' : 'Berhenti mengikuti'); render(true); if (S.follow) sheetTo('peek'); }
   });
   document.addEventListener('change', (e) => {
     const k = e.target.dataset?.layer; if (k === 'jpl') { setJPL(e.target.checked); return; } if (k === 'terminals') { S.layers.terminals = e.target.checked; setTerminals(); applyLayers(); return; }
@@ -1609,7 +1621,7 @@ function bindUI() {
   $('#search').addEventListener('submit', (e) => { e.preventDefault(); const first = view.querySelector('[data-open],[data-place]'); first?.click(); q.blur(); });
   $('#qx').onclick = () => { q.value = ''; S.q = ''; $('#qx').hidden = true; render(); q.focus(); };
   $('#b-zin').onclick = () => map.zoomIn(); $('#b-zout').onclick = () => map.zoomOut();
-  $('#b-locate').onclick = () => locate(false);
+  $('#b-locate').onclick = () => { if (gpsFollow) { setGpsFollow(false); toast('Berhenti mengikuti lokasi'); } else locate(false); };
   $('#b-3d').onclick = (e) => {
     S.threeD = !S.threeD; e.currentTarget.setAttribute('aria-pressed', String(S.threeD));
     if (map.getLayer('b3d')) map.setLayoutProperty('b3d', 'visibility', S.threeD ? 'visible' : 'none');

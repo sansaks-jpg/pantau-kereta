@@ -4,6 +4,8 @@ import { initReports, reportSection, reportsView, latestReports } from './lapora
 import FLEET from '../../public/data/fleet.json';
 import { STOCK, stockKey, LEGEND, LEGEND_FREIGHT, spriteCanvas, carFeatures, cabCanvas, CABW } from './stock.js';
 
+const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '';
+const IS_STATIC = process.env.NEXT_PUBLIC_STATIC_EXPORT === '1';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const app = $('#app'), view = $('#view'), pbody = $('#pbody');
@@ -82,7 +84,7 @@ function fleetKey(l) {
 }
 function fleetFig(l, cls = '') {
   const f = FLEET[fleetKey(l)]; if (!f) return '';
-  return `<figure class="fleet ${cls}"><img src="${esc(f.img)}" alt="${esc(f.caption)}" loading="lazy" decoding="async" width="640" height="360"><figcaption><b>${esc(f.model)}</b><span class="form">Rangkaian umum: ${esc(STOCK[stockKey(l)].note)}</span><span>Ilustrasi: tipe armada yang umum dipakai, bukan unit yang sedang jalan · Foto <a href="${esc(f.source)}" target="_blank" rel="noopener">${esc(f.author)}</a>, <a href="${esc(f.licenseUrl || f.source)}" target="_blank" rel="noopener">${esc(f.license)}</a> via Wikimedia Commons</span></figcaption></figure>`;
+  return `<figure class="fleet ${cls}"><img src="${esc(BASE + '/' + f.img)}" alt="${esc(f.caption)}" loading="lazy" decoding="async" width="640" height="360"><figcaption><b>${esc(f.model)}</b><span class="form">Rangkaian umum: ${esc(STOCK[stockKey(l)].note)}</span><span>Ilustrasi: tipe armada yang umum dipakai, bukan unit yang sedang jalan · Foto <a href="${esc(f.source)}" target="_blank" rel="noopener">${esc(f.author)}</a>, <a href="${esc(f.licenseUrl || f.source)}" target="_blank" rel="noopener">${esc(f.license)}</a> via Wikimedia Commons</span></figcaption></figure>`;
 }
 const vcap = (l) => l.vmax || VMAX[l.sys] || 350; // freight: highest speed limit printed for the train in GAPEKA
 const kmh = (v, l) => Math.round(Math.min(v * 3.6, vcap(l)));
@@ -121,7 +123,7 @@ async function boot() {
   try {
     let n = 0;
     const step = (j) => (bar(0.15 + 0.35 * ++n), j);
-    [NET, TRIPS] = await Promise.all([getJSON('/data/network.json').then(step), getJSON('/api/jadwal').catch(() => getJSON('/data/trips.json')).then(step)]);
+    [NET, TRIPS] = await Promise.all([getJSON(`${BASE}/data/network.json`).then(step), (IS_STATIC ? getJSON(`${BASE}/data/trips.json`) : getJSON(`${BASE}/api/jadwal`).catch(() => getJSON(`${BASE}/data/trips.json`))).then(step)]);
   } catch (e) {
     $('#load-t').textContent = 'Jadwal belum bisa dimuat';
     $('#load-s').textContent = 'Periksa koneksimu, lalu coba lagi.';
@@ -141,7 +143,7 @@ async function boot() {
   setInterval(() => { if (!document.hidden && !busyTyping()) render(true); }, 15000);
   addEventListener('online', netState); addEventListener('offline', netState); netState();
   // intercity and regional timetables (GAPEKA) load after first paint
-  getJSON('/data/kai.json').then((k) => {
+  getJSON(`${BASE}/data/kai.json`).then((k) => {
     E.addKai(k); S.kaiState = 'ok'; act = E.active(clock()); actT = performance.now(); actKey = clock().date + 'k'; lastRunning = E.running(clock(), act);
     if (map?.getSource('lines')) { map.getSource('lines').setData(lineFeatures()); map.getSource('stations').setData(stationFeatures()); }
     if (S.planRes || (S.plan.from && S.plan.to && S.tab === 'rute')) runPlan(false);
@@ -155,7 +157,7 @@ async function boot() {
 /** KA barang (GAPEKA freight paths): loaded after the intercity bundle because they share its track sections. */
 function loadFreight() {
   S.frState = 'loading';
-  return getJSON('/data/freight.json').then((fr) => {
+  return getJSON(`${BASE}/data/freight.json`).then((fr) => {
     E.addFreight(fr); S.frState = 'ok';
     if (!NET.systems.some((x) => x.id === 'barang')) NET.systems.push({ id: 'barang', name: 'KA barang', operator: 'PT Kereta Api Indonesia (Persero)', sched: 'timetable', src: 'GAPEKA 2026 · tidak mengangkut penumpang' });
     act = E.active(clock()); actT = performance.now(); actKey = ''; lastRunning = E.running(clock(), act);
@@ -480,7 +482,7 @@ function setTerminals() {
   if (!map?.getStyle()) return;
   if (!S.layers.terminals) { for (const id of ['term-c', 'term-l']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none'); return; }
   if (map.getLayer('term-c')) { for (const id of ['term-c', 'term-l']) map.setLayoutProperty(id, 'visibility', 'visible'); return; }
-  (TERM ? Promise.resolve(TERM) : getJSON('/data/terminals.json')).then((d) => {
+  (TERM ? Promise.resolve(TERM) : getJSON(`${BASE}/data/terminals.json`)).then((d) => {
     TERM = d; if (map.getLayer('term-c')) return;
     map.addSource('term', { type: 'geojson', data: FC(d.x.map((r, i) => ({ type: 'Feature', properties: { i, k: r[2], n: r[3] || '' }, geometry: { type: 'Point', coordinates: [r[0], r[1]] } }))) });
     const col = ['match', ['get', 'k'], ...Object.entries(TCAT).flatMap(([k, v]) => [k, v[1]]), '#888'];
@@ -522,7 +524,7 @@ function jplData() {
 function jplRefresh() { if (JPL && map?.getSource('jpl')) map.getSource('jpl').setData(jplData()); }
 function loadJPL() {
   if (JPL) return Promise.resolve(JPL);
-  return (jplLoading ||= getJSON('/data/jpl.json').then((d) => {
+  return (jplLoading ||= getJSON(`${BASE}/data/jpl.json`).then((d) => {
     JPL = d;
     S.jf.cats = S.jf.cats.filter((k) => JCAT[k]); if (S.jf.daop && !d.daop[S.jf.daop]) S.jf.daop = '';
     jplRefresh(); jplLegend();
@@ -639,7 +641,7 @@ function jplStatsHtml(lineId) {
 
 /* ---------- station photos & extras (Wikidata P18 / Commons, Daop & km from id.wikipedia) ---------- */
 let SX = null, sxLoading = null;
-function loadSX() { if (SX) return Promise.resolve(SX); return (sxLoading ||= getJSON('/data/stations_x.json').then((d) => { SX = d.s; return SX; }).catch((e) => { sxLoading = null; throw e; })); }
+function loadSX() { if (SX) return Promise.resolve(SX); return (sxLoading ||= getJSON(`${BASE}/data/stations_x.json`).then((d) => { SX = d.s; return SX; }).catch((e) => { sxLoading = null; throw e; })); }
 function stPhoto(id, cls = '') {
   const x = SX?.[id];
   if (!SX) return `<div class="sph ${cls} loading" data-sph="${esc(id)}"></div>`;
@@ -1246,7 +1248,7 @@ async function share() {
 function aboutSheet() {
   const el = $('#about');
   el.innerHTML = `<div class="in"><div class="top"><h2>Tentang Pantau Kereta</h2><button type="button" class="round" data-act="about-close" aria-label="Tutup"><svg class="i"><use href="#i-x"/></svg></button></div>
-  <p><a href="/sumber">Cek status sumber data sekarang →</a></p>
+  <p><a href="${BASE}/sumber/">Cek status sumber data sekarang →</a></p>
   <p>Turunan dari proyek terbuka <a href="https://github.com/podsni/sepur-live" target="_blank" rel="noopener">podsni/sepur-live</a> (MIT). Peta langsung dan perencana perjalanan kereta api Indonesia: KRL Commuter Line, MRT Jakarta, LRT Jakarta, LRT Jabodebek, KA Bandara &amp; Skytrain Soekarno-Hatta, Whoosh, KA Feeder, serta KA antarkota dan commuter daerah di Jawa.</p>
   <h3>Dari mana jadwalnya?</h3>
   <ul><li><b>KRL Commuter Line:</b> ${SRC.krl()}</li>

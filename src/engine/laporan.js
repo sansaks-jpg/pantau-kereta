@@ -1,9 +1,11 @@
 // Passenger reports (stored in Postgres through /api/laporan).
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '';
+const IS_STATIC = process.env.NEXT_PUBLIC_STATIC_EXPORT === '1';
 
 export const KIND = { lancar: 'Lancar', padat: 'Padat', telat: 'Telat', gangguan: 'Gangguan' };
 
-const R = { list: [], state: 'wait', draft: {}, onChange: () => {} };
+const R = { list: [], state: IS_STATIC ? 'static' : 'wait', draft: {}, onChange: () => {} };
 
 const ago = (iso) => {
   const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
@@ -11,8 +13,13 @@ const ago = (iso) => {
 };
 
 export async function loadReports() {
+  if (IS_STATIC) {
+    R.state = 'static';
+    R.onChange();
+    return;
+  }
   try {
-    const r = await fetch('/api/laporan', { cache: 'no-store' });
+    const r = await fetch(`${BASE}/api/laporan`, { cache: 'no-store' });
     if (!r.ok) throw new Error(r.status);
     R.list = (await r.json()).reports;
     R.state = 'ok';
@@ -24,6 +31,11 @@ export async function loadReports() {
 
 export function initReports(onChange) {
   R.onChange = onChange;
+  if (IS_STATIC) {
+    R.state = 'static';
+    R.onChange();
+    return;
+  }
   loadReports();
   setInterval(() => { if (!document.hidden) loadReports(); }, 60000);
 
@@ -47,7 +59,7 @@ export function initReports(onChange) {
     btn.disabled = true;
     try {
       const [targetType] = key.split(':');
-      const res = await fetch('/api/laporan', {
+      const res = await fetch(`${BASE}/api/laporan`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ targetType, targetId: key.slice(targetType.length + 1), targetName: f.dataset.name, kind: data.get('kind'), note: data.get('note') }),
@@ -73,6 +85,10 @@ const item = (r, link) => {
 
 /** Form and recent reports for one station or train. */
 export function reportSection(type, id, name) {
+  if (IS_STATIC) {
+    return `<div class="sech"><h2>Kondisi dari penumpang</h2><span>Mode statis</span></div>
+    <p class="hint">Laporan penumpang memerlukan backend server dan database PostgreSQL sehingga tidak aktif di GitHub Pages.</p>`;
+  }
   const key = `${type}:${id}`;
   const d = R.draft[key] || {};
   const mine = R.list.filter((r) => r.targetType === type && r.targetId === id).slice(0, 6);
@@ -88,9 +104,10 @@ export function reportSection(type, id, name) {
 export function reportsView() {
   let h = `<div class="sech"><h2>Laporan penumpang</h2><span>6 jam terakhir</span></div>
   <p class="hint">Operator tidak membuka data keterlambatan. Kondisi lapangan di sini dikirim oleh sesama penumpang dan belum diverifikasi.</p>`;
+  if (IS_STATIC) return h + '<p class="hint">Fitur laporan penumpang memerlukan server & database PostgreSQL, sehingga tidak aktif di versi statis GitHub Pages.</p>';
   if (R.state === 'fail') return h + '<p class="hint">Laporan belum bisa dimuat. Coba lagi sebentar.</p>';
   if (!R.list.length) return h + `<p class="hint empty-r"><b>Belum ada laporan.</b> Buka sebuah stasiun atau kereta, lalu pilih kondisinya.</p><button type="button" class="btn wide" data-tab="stasiun">Pilih stasiun</button>`;
   return h + `<div class="list">${R.list.slice(0, 60).map((r) => item(r, true)).join('')}</div>`;
 }
 
-export const latestReports = (n) => R.list.slice(0, n).map((r) => item(r, true)).join('');
+export const latestReports = (n) => (IS_STATIC ? '' : R.list.slice(0, n).map((r) => item(r, true)).join(''));

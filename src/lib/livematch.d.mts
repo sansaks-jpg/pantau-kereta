@@ -1,9 +1,10 @@
-export function matchFix(
-  timetable: { body: string; fetchedAt: number },
-  fix: { tripId: string; date: string; lat: number; lng: number },
-): Promise<{ delay: number; error?: undefined } | { error: string; delay?: undefined }>;
+export interface GpsSample {
+  lat: number;
+  lng: number;
+  ts: number;
+}
 
-export function matchStation(
+export function verifyMotionFix(
   timetable: { body: string; fetchedAt: number },
-  checkin: { tripId: string; date: string; stationId: string },
-): Promise<{ delay: number; error?: undefined } | { error: string; delay?: undefined }>;
+  payload: { tripId: string; date: string; prev: GpsSample; curr: GpsSample },
+): Promise<{ delay: number; speedMs: number; error?: undefined } | { error: string; delay?: undefined }>;

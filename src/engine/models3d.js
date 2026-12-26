@@ -94,9 +94,10 @@ function loft(L, front, frontLen, back, backLen, width = W, height = HEIGHT, bas
 
 /* ---------- livery texture: x = along the car (front at 0), y = around the body (roof in the middle) ---------- */
 function liveryTexture(car, v, endLen) {
-  const TW = 1024, TH = 512;
-  const c = document.createElement('canvas'); c.width = TW; c.height = TH;
+  const TW = 1024, TH = 512, S = 0.5;
+  const c = document.createElement('canvas'); c.width = TW * S; c.height = TH * S;
   const g = c.getContext('2d');
+  g.scale(S, S);
   const L = car.len;
   const px = (m) => (m / L) * TW;
   // band on both walls between perimeter positions a..b (0 = floor edge, .5 = roof centre)
@@ -309,12 +310,37 @@ function lightUp(scene) {
 }
 
 /* ---------- MapLibre custom layer ---------- */
-export function createTrainLayer(maplibregl, liveries) {
+export function createTrainLayer(maplibregl, liveries, onBeforeRender = null) {
   const scene = new THREE.Scene();
   const camera = new THREE.Camera();
   const pool = new Map();
   let renderer, map, origin = null;
   lightUp(scene);
+  const applyList = (list) => {
+    if (!map) return;
+    if (!list.length) {
+      if (pool.size) {
+        for (const [, o] of pool) scene.remove(o);
+        pool.clear();
+      }
+      return;
+    }
+    const c = map.getCenter();
+    origin = maplibregl.MercatorCoordinate.fromLngLat(c, 0);
+    const unit = origin.meterInMercatorCoordinateUnits();
+    const seen = new Set();
+    for (const it of list) {
+      const v = liveries[it.car.liv];
+      let o = pool.get(it.id);
+      if (!o) { o = buildCar(it.car, v); pool.set(it.id, o); scene.add(o); }
+      const mc = maplibregl.MercatorCoordinate.fromLngLat(it.p, 0);
+      o.position.set((mc.x - origin.x) / unit, 0, (mc.y - origin.y) / unit);
+      o.rotation.y = (-it.b * Math.PI) / 180;
+      o.scale.setScalar(it.scale);
+      seen.add(it.id);
+    }
+    for (const [id, o] of pool) if (!seen.has(id)) { scene.remove(o); pool.delete(id); }
+  };
   return {
     id: 'train3d',
     type: 'custom',
@@ -324,28 +350,15 @@ export function createTrainLayer(maplibregl, liveries) {
       renderer = new THREE.WebGLRenderer({ canvas: m.getCanvas(), context: gl, antialias: true });
       renderer.autoClear = false;
     },
-    /** list: [{ id, p:[lng,lat], b: heading°, car, scale }] */
+    /** Directly update cars (used inside onBeforeRender for 0-lag camera sync). */
+    syncCars: applyList,
+    /** Update cars and trigger repaint when called externally. */
     setCars(list) {
-      if (!map) return;
-      if (!list.length && !pool.size) return;
-      const c = map.getCenter();
-      origin = maplibregl.MercatorCoordinate.fromLngLat(c, 0);
-      const unit = origin.meterInMercatorCoordinateUnits();
-      const seen = new Set();
-      for (const it of list) {
-        const v = liveries[it.car.liv];
-        let o = pool.get(it.id);
-        if (!o) { o = buildCar(it.car, v); pool.set(it.id, o); scene.add(o); }
-        const mc = maplibregl.MercatorCoordinate.fromLngLat(it.p, 0);
-        o.position.set((mc.x - origin.x) / unit, 0, (mc.y - origin.y) / unit);
-        o.rotation.y = (-it.b * Math.PI) / 180;
-        o.scale.setScalar(it.scale * 1.08);
-        seen.add(it.id);
-      }
-      for (const [id, o] of pool) if (!seen.has(id)) { scene.remove(o); pool.delete(id); }
-      map.triggerRepaint();
+      applyList(list);
+      if (map && list.length) map.triggerRepaint();
     },
     render(_gl, args) {
+      if (onBeforeRender) onBeforeRender();
       if (!origin || !pool.size) return;
       const s = origin.meterInMercatorCoordinateUnits();
       const local = new THREE.Matrix4()

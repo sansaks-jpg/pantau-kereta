@@ -37,7 +37,39 @@ export function haversine(a, b) {
   const h = Math.sin(dla / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(dlo / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
 }
-function prepLine(coords) {
+function bearingOf(a, b) {
+  const k = Math.cos(((a[1] + b[1]) * 0.5 * Math.PI) / 180);
+  return (Math.atan2((b[0] - a[0]) * k, b[1] - a[1]) * 180) / Math.PI;
+}
+function angDiff(b1, b2) {
+  const d = Math.abs(b1 - b2) % 360;
+  return d > 180 ? 360 - d : d;
+}
+/** Remove spurious station-end overshoot U-turn spikes (where a snapped OSM node sits behind a station). */
+export function cleanSegCoords(raw) {
+  if (!raw || raw.length < 2) return raw || [];
+  const pts = [raw[0]];
+  for (let i = 1; i < raw.length; i++) {
+    if (haversine(pts[pts.length - 1], raw[i]) >= 0.5 || i === raw.length - 1) pts.push(raw[i]);
+  }
+  const isEndSpike = (a, b, c, shortDist, longDist) => {
+    if (shortDist < 1 || longDist < 1) return true;
+    const diff = angDiff(bearingOf(a, b), bearingOf(b, c));
+    return diff > 95 && shortDist <= 450 && shortDist <= longDist * 1.1;
+  };
+  while (pts.length >= 3) {
+    if (isEndSpike(pts[0], pts[1], pts[2], haversine(pts[0], pts[1]), haversine(pts[1], pts[2]))) pts.splice(1, 1);
+    else break;
+  }
+  while (pts.length >= 3) {
+    const n = pts.length;
+    if (isEndSpike(pts[n - 3], pts[n - 2], pts[n - 1], haversine(pts[n - 2], pts[n - 1]), haversine(pts[n - 3], pts[n - 2]))) pts.splice(n - 2, 1);
+    else break;
+  }
+  return pts;
+}
+function prepLine(rawCoords) {
+  const coords = cleanSegCoords(rawCoords);
   const cum = [0];
   for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + haversine(coords[i - 1], coords[i]));
   return { coords, cum, len: cum[cum.length - 1] };
@@ -45,12 +77,12 @@ function prepLine(coords) {
 function along(pl, f) {
   const target = Math.max(0, Math.min(1, f)) * pl.len;
   const { cum, coords } = pl;
+  if (coords.length < 2) return { p: coords[0] || [0, 0], bearing: 0 };
   let lo = 0, hi = cum.length - 1;
   while (lo < hi - 1) { const m = (lo + hi) >> 1; if (cum[m] <= target) lo = m; else hi = m; }
   const seg = cum[hi] - cum[lo] || 1, t = (target - cum[lo]) / seg;
   const a = coords[lo], b = coords[hi];
-  const k = Math.cos(a[1] * Math.PI / 180);
-  return { p: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], bearing: (Math.atan2((b[0] - a[0]) * k, b[1] - a[1]) * 180) / Math.PI };
+  return { p: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], bearing: bearingOf(a, b) };
 }
 
 // ---------- speed model ----------
@@ -88,10 +120,11 @@ export function unpack(p, extra = {}) {
   const n = sids.length;
   const flags = flags0 || new Array(n).fill(1);
   let arr = arr0;
+  const synthArr = !arr;
   if (!arr) {
     arr = dep.map((d, i) => (i === 0 ? d : i === n - 1 ? d : Math.max(dep[i - 1] + 1, d - DWELL)));
   }
-  return { id, line, head, sids, dep, arr, flags, est: false, ...extra };
+  return { id, line, head, sids, dep, arr, flags, est: false, synthArr, ...extra };
 }
 
 export class Engine {
@@ -108,7 +141,26 @@ export class Engine {
     this.segCache = new Map();
     this.dayCache = new Map();
     this.connCache = new Map();
+    this.sharedStations = new Set();
     if (kai) this.addKai(kai);
+  }
+
+  /** Rebuild set of stations shared between urban commuter (KRL/Bandara) and intercity/freight corridors (DDT). */
+  _rebuildShared() {
+    this.sharedStations.clear();
+    const urban = new Set();
+    const main = new Set();
+    for (const l of this.lines.values()) {
+      const target = (l.sys === 'krl' || l.sys === 'bandara') ? urban : (l.sys === 'kai' || l.sys === 'barang') ? main : null;
+      if (!target) continue;
+      for (const p of [l.stations, ...(l.branches || [])]) for (const sid of p) target.add(sid);
+      for (const k of l.pairs || []) {
+        const [a, b] = k.split('>');
+        target.add(a);
+        target.add(b);
+      }
+    }
+    for (const sid of urban) if (main.has(sid)) this.sharedStations.add(sid);
   }
 
   /** Merge the intercity / regional bundle (GAPEKA) loaded after first paint. */
@@ -116,6 +168,7 @@ export class Engine {
     this.kai = kai;
     for (const l of kai.lines) this.lines.set(l.id, l);
     Object.assign(this.segs, kai.segs);
+    this._rebuildShared();
     this.dayCache.clear(); this.connCache.clear();
   }
   /** Merge the freight bundle (KA barang, GAPEKA). Freight trips never enter the journey planner. */
@@ -124,6 +177,7 @@ export class Engine {
     for (const l of fr.lines) this.lines.set(l.id, l);
     for (const s of fr.stations || []) if (!this.st.has(s.id)) this.st.set(s.id, s);
     Object.assign(this.segs, fr.segs);
+    this._rebuildShared();
     this.dayCache.clear(); this.connCache.clear();
   }
   isFreight(trip) { return !!trip.freight; }
@@ -193,17 +247,46 @@ export class Engine {
     return [{ d: this.day(clock.date), t: clock.sec }, { d: this.day(addDays(clock.date, -1)), t: clock.sec + 86400 }];
   }
 
+  /** Accurate track-aligned bearing while dwelling at station index `idx`. */
+  dwellBearing(trip, idx) {
+    const { sids } = trip, n = sids.length;
+    if (idx === 0 && n > 1) {
+      const pl = this.seg(sids[0], sids[1]);
+      return pl.len ? along(pl, 0).bearing : 0;
+    }
+    if (idx >= n - 1 && n > 1) {
+      const pl = this.seg(sids[n - 2], sids[n - 1]);
+      return pl.len ? along(pl, 1).bearing : 0;
+    }
+    if (idx > 0 && idx < n - 1) {
+      const prev = this.seg(sids[idx - 1], sids[idx]);
+      const next = this.seg(sids[idx], sids[idx + 1]);
+      if (next.len) return along(next, 0).bearing;
+      if (prev.len) return along(prev, 1).bearing;
+    }
+    return 0;
+  }
+
   /** Position/state of a trip at service-day time t, or null if not running. */
   state(trip, t) {
-    const { sids, flags } = trip, n = sids.length, { dep, arr } = this.vtimes(trip);
-    if (t < dep[0] - 90 || t > arr[n - 1]) return null;
-    if (t < dep[0]) return { kind: 'dwell', at: 0, next: 1, p: this.pos(sids[0]), bearing: this.seg(sids[0], sids[1]).len ? along(this.seg(sids[0], sids[1]), 0).bearing : 0, progress: 0 };
+    const { sids } = trip, n = sids.length, { dep, arr } = this.vtimes(trip);
+    if (t < dep[0] - 90 || t > arr[n - 1] + 25) return null;
+    if (t < dep[0]) {
+      const pl = this.seg(sids[0], sids[1]);
+      return { kind: 'dwell', at: 0, next: 1, p: pl.coords[0] || this.pos(sids[0]), bearing: pl.len ? along(pl, 0).bearing : 0, progress: 0 };
+    }
     // binary search: last i with dep[i] <= t
     let lo = 0, hi = n - 1;
     while (lo < hi) { const m = (lo + hi + 1) >> 1; if (dep[m] <= t) lo = m; else hi = m - 1; }
     const i = lo;
-    if (i >= n - 1) return { kind: 'dwell', at: n - 1, next: null, p: this.pos(sids[n - 1]), bearing: 0, progress: 1 };
-    if (t >= arr[i + 1]) return { kind: 'dwell', at: i + 1, next: i + 2 < n ? i + 2 : null, p: this.pos(sids[i + 1]), bearing: 0, progress: (i + 1) / (n - 1), nextStop: this.nextStopIdx(trip, i + 1) };
+    if (i >= n - 1) {
+      const pl = this.seg(sids[n - 2], sids[n - 1]);
+      return { kind: 'dwell', at: n - 1, next: null, p: pl.coords.at(-1) || this.pos(sids[n - 1]), bearing: pl.len ? along(pl, 1).bearing : 0, progress: 1 };
+    }
+    if (t >= arr[i + 1]) {
+      const pl = this.seg(sids[i], sids[i + 1]);
+      return { kind: 'dwell', at: i + 1, next: i + 2 < n ? i + 2 : null, p: pl.coords.at(-1) || this.pos(sids[i + 1]), bearing: this.dwellBearing(trip, i + 1), progress: (i + 1) / (n - 1), nextStop: this.nextStopIdx(trip, i + 1) };
+    }
     const pl = this.seg(sids[i], sids[i + 1]), m = this.segMotion(trip, i);
     const mv = moveAt(m, t - dep[i]);
     const f = pl.len ? mv.s / pl.len : 1;
@@ -233,47 +316,84 @@ export class Engine {
       while (k > 0 && c[k - 1] >= dh) k--;
       if (!pts.length) push(along(pl, pl.len ? dh / pl.len : 0).p);
       for (let j = k - 1; j >= 0 && acc < len; j--) push(coords[j]);
+      // Before crossing backwards into the earlier section, guard against genuine reversal junctions (e.g. Solo Balapan / Surabaya Kota)
+      if (i > 0 && acc < len) {
+        const prevPl = this.seg(sids[i - 1], sids[i]);
+        if (pl.len > 1 && prevPl.len > 1 && angDiff(along(prevPl, 1).bearing, along(pl, 0).bearing) > 105) break;
+      }
       i--; d = Infinity;
     }
     if (acc < len && pts.length) {
-      // before the first station: extend straight back, opposite to the direction of travel
+      // before the first station (or reversal junction): extend straight back, opposite to the direction of travel
       const a = pts[pts.length - 1], b = pts.length > 1 ? pts[pts.length - 2] : null;
       let dx, dy;
       if (b) { dx = a[0] - b[0]; dy = a[1] - b[1]; }
-      else { const q = along(this.seg(sids[0], sids[1]), 0.02).p; dx = a[0] - q[0]; dy = a[1] - q[1]; }
+      else {
+        const q = along(this.seg(sids[0], sids[1]), 0.02).p;
+        dx = a[0] - q[0]; dy = a[1] - q[1];
+      }
       const k = Math.cos(a[1] * Math.PI / 180), m = Math.hypot(dx * k, dy) * 111320 || 1, r = (len - acc) / m;
       pts.push([a[0] + dx * r, a[1] + dy * r]); cum.push(len);
     }
     return { pts, cum };
   }
-  /** Movement timing: the official times, smoothed over windows of >= 10 minutes because timetables are rounded
-   * to whole minutes (a 1 km hop "in 35 s" is rounding, not 100+ km/h). Window ends keep their official time;
-   * trains do not dwell at stations they pass without stopping. */
+  /** Movement timing: preserves EVERY official stop & official GAPEKA passing time (0s drift),
+   * only interpolating estimated passing points (flags & 2) and adapting synthesised urban dwells
+   * for minute-rounded short hops or long junction holds (e.g. Manggarai/Jatinegara/Bekasi). */
   vtimes(trip) {
     if (trip._vt) return trip._vt;
     const { sids, flags } = trip, n = sids.length, A = trip.arr.slice(), P = trip.dep.slice();
     const l = this.lines.get(trip.line) || {}, urban = /^(krl|mrt|lrtj|jbdb|bandara)$/.test(l.sys);
-    // urban stops last ~30-40 s; minute-rounded boards often imply a full minute, which would squeeze the running time
-    for (let i = 1; i < n - 1; i++) if (!(flags[i] & 1)) A[i] = P[i]; else if (urban) A[i] = Math.max(A[i], P[i] - 40);
-    const _l = l, a = this.accelOf(trip), vr = l.id === 'kcic-f' ? VREF.regional : VREF[l.sys] || 20;
+    const a = this.accelOf(trip), vr = l.id === 'kcic-f' ? VREF.regional : VREF[l.sys] || 20;
+    const vmax = (l.vmax || VMAX[l.sys] || 120) / 3.6;
+
+    // 1. Non-stopping stations never dwell; keep real stops anchored on their official times
+    for (let i = 1; i < n - 1; i++) {
+      if (!(flags[i] & 1)) {
+        A[i] = P[i];
+      } else if (urban) {
+        const legSec = P[i] - P[i - 1];
+        const dist = this.seg(sids[i - 1], sids[i]).len;
+        if (trip.synthArr) {
+          // Adapt synthesised dwell: shorten on tight 1-min rounded hops; turn long junction waits into realistic station holds
+          const minRun = Math.max(15, dist / (vmax * 1.02) + vr / (2 * a));
+          const expectedRun = Math.round(dist / (vr * 0.78) + vr / a + 15);
+          if (legSec > expectedRun + 75) {
+            A[i] = Math.min(P[i] - DWELL, P[i - 1] + expectedRun);
+          } else if (legSec - DWELL < minRun) {
+            const dw = Math.max(10, Math.min(DWELL, Math.round(Math.max(legSec - minRun, legSec * 0.16))));
+            A[i] = Math.max(P[i - 1] + 5, P[i] - dw);
+          } else {
+            A[i] = Math.max(P[i - 1] + 5, P[i] - DWELL);
+          }
+        } else {
+          // Explicit arrival + departure in timetable: respect real holds, clamp only impossible negative dwells
+          if (A[i] > P[i]) A[i] = P[i];
+          if (A[i] <= P[i - 1]) A[i] = Math.max(P[i - 1] + 5, P[i] - 15);
+        }
+      }
+    }
+
+    // 2. Smooth ONLY estimated intermediate points (flags & 2) between their surrounding official anchors
     const anchors = [0];
-    for (let i = 1; i < n; i++) if (i === n - 1 || A[i] - P[anchors.at(-1)] >= 600) anchors.push(i);
+    for (let i = 1; i < n; i++) {
+      const isEstimated = !!(flags[i] & 2) && !(flags[i] & 1);
+      if (i === n - 1 || !isEstimated) anchors.push(i);
+    }
     for (let w = 0; w < anchors.length - 1; w++) {
       const s0 = anchors[w], e = anchors[w + 1];
       if (e - s0 < 2) continue;
-      let dwell = 0, ideal = 0; const id = [];
+      let ideal = 0; const id = [];
       for (let j = s0; j < e; j++) {
-        if (j > s0) dwell += P[j] - A[j];
         const x = this.seg(sids[j], sids[j + 1]).len / vr + ((flags[j] & 1) + (flags[j + 1] & 1)) * (vr / (2 * a));
         id.push(x); ideal += x;
       }
-      const R = A[e] - P[s0] - dwell;
+      const R = A[e] - P[s0];
       if (R <= 0 || ideal <= 0) continue;
       let t = P[s0];
       for (let j = s0; j < e; j++) {
-        const dw = j + 1 < e ? P[j + 1] - A[j + 1] : 0;
         t += (id[j - s0] * R) / ideal;
-        if (j + 1 < e) { A[j + 1] = t; t += dw; P[j + 1] = t; }
+        if (j + 1 < e) { A[j + 1] = t; P[j + 1] = t; }
       }
     }
     return (trip._vt = { dep: P, arr: A });
@@ -344,7 +464,7 @@ export class Engine {
     const out = [];
     for (const { d, t } of this.windows(clock)) for (const trip of d.trips) {
       if (trip.start - 120 > t) break;
-      if (trip.end + 5 >= t) out.push({ trip, off: t - clock.sec });
+      if (trip.end + 30 >= t) out.push({ trip, off: t - clock.sec });
     }
     return out;
   }

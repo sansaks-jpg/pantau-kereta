@@ -19,14 +19,14 @@ const REJECTED = [
 export default function Sources() {
   const h2 = "mt-10 border-b-2 border-[#111418] pb-1 text-lg font-bold";
   return (
-    <main className="min-h-screen bg-white text-[#111418] [font-family:Barlow,sans-serif]">
+    <main className="min-h-screen bg-white text-[#111418] [font-family:'Plus_Jakarta_Sans',system-ui,sans-serif]">
       <header className="bg-[#111418] text-white">
         <div className="mx-auto flex max-w-3xl items-end justify-between gap-4 px-5 py-5">
           <div>
             <Link href="/" className="text-sm text-[#FFB000] underline underline-offset-4">
               Kembali ke peta
             </Link>
-            <h1 className="mt-2 text-3xl font-bold [font-family:'Barlow_Semi_Condensed',sans-serif]">Status sumber data</h1>
+            <h1 className="mt-2 text-3xl font-extrabold tracking-tight">Status sumber data</h1>
           </div>
           <p className="text-right text-sm text-[#aab1bb]">Pantau Kereta</p>
         </div>
@@ -57,8 +57,40 @@ export default function Sources() {
           ))}
         </ul>
         <p className="mt-8 text-sm text-[#4F5660]">
-          Batasan: MRT akhir pekan dan Whoosh adalah perkiraan dari pola frekuensi. Jadwal KA antarkota mengikuti GAPEKA 2026 tanpa informasi hari operasi. Keterlambatan hanya terlihat dari laporan penumpang.
+          Batasan: MRT akhir pekan dan Whoosh adalah perkiraan dari pola frekuensi. Jadwal KA antarkota mengikuti GAPEKA 2026 tanpa informasi hari operasi. Keterlambatan langsung tampil ke seluruh pengguna jika minimal 1 penumpang terverifikasi berbagi Live GPS (dilindungi anti-cheat).
         </p>
+        <section className="mt-8 rounded-xl border border-[#D5D8DC] bg-[#F7F8FA] p-5">
+          <h2 className="text-base font-extrabold text-[#111418]">Proyek Open Source · Siapa Saja Boleh Kontribusi</h2>
+          <p className="mt-1.5 text-sm leading-relaxed text-[#4F5660]">
+            Pantau Kereta bersifat open-source berlisensi MIT. Kamu bebas ikut menyumbang kode, pembaruan jadwal, perbaikan geometri rel, livery 3D, peningkatan UI/UX, atau melaporkan bug dan ide fitur.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-3 text-sm font-bold">
+            <a
+              href="https://github.com/sansaks-jpg/pantau-kereta"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-lg bg-[#111418] px-3.5 py-2 text-white hover:opacity-90"
+            >
+              Repositori GitHub
+            </a>
+            <a
+              href="https://github.com/sansaks-jpg/pantau-kereta/blob/main/CONTRIBUTING.md"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-lg border border-[#D5D8DC] bg-white px-3.5 py-2 text-[#111418] hover:bg-[#ECEFF3]"
+            >
+              Panduan Kontribusi
+            </a>
+            <a
+              href="https://github.com/sansaks-jpg/pantau-kereta/issues"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-lg border border-[#D5D8DC] bg-white px-3.5 py-2 text-[#111418] hover:bg-[#ECEFF3]"
+            >
+              Laporkan Bug / Ide
+            </a>
+          </div>
+        </section>
       </div>
     </main>
   );

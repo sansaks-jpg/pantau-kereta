@@ -169,19 +169,43 @@ export function carImages() {
   return out;
 }
 
+function pointAt(tr, d) {
+  const { pts, cum } = tr;
+  const hi0 = cum.length - 1;
+  if (d <= 0) return pts[0];
+  if (d >= cum[hi0]) return pts[hi0];
+  let lo = 0, hi = hi0;
+  while (lo < hi - 1) { const m = (lo + hi) >> 1; if (cum[m] <= d) lo = m; else hi = m; }
+  const t = (d - cum[lo]) / (cum[hi] - cum[lo] || 1), p = pts[lo], q = pts[hi];
+  return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+}
+
+/** Fast 3D car poses along an offset trail (no GeoJSON Feature allocations). Returns middle [lng, lat]. */
+export function carPoses(key, tr, scale, tripKey, out) {
+  let off = 0;
+  const cars = STOCK[key].cars;
+  for (let i = 0; i < cars.length; i++) {
+    const car = cars[i];
+    const h = pointAt(tr, off), t = pointAt(tr, off + car.len - 0.1);
+    off += car.len;
+    const b = (Math.atan2((h[0] - t[0]) * Math.cos((h[1] * Math.PI) / 180), h[1] - t[1]) * 180) / Math.PI;
+    out.push({ id: `${tripKey}#${i}`, p: [(h[0] + t[0]) / 2, (h[1] + t[1]) / 2], b: Number.isFinite(b) ? b : 0, car, scale });
+  }
+  return pointAt(tr, off * 0.5);
+}
+
 /** One point per car, placed and rotated along the track. Returns the middle of the train. */
 export function carFeatures(key, tr, props, size, out) {
-  const at = (d) => cut(tr, d, d + 0.1)[0];
   let off = 0;
   for (const car of STOCK[key].cars) {
-    const h = at(off), t = at(off + car.len - 0.1);
+    const h = pointAt(tr, off), t = pointAt(tr, off + car.len - 0.1);
     off += car.len;
     const b = (Math.atan2((h[0] - t[0]) * Math.cos((h[1] * Math.PI) / 180), h[1] - t[1]) * 180) / Math.PI;
     out.push({ type: 'Feature', properties: { ...props, r: 'car', ic: carImageId(car), b: Number.isFinite(b) ? b : 0, sz: size }, geometry: { type: 'Point', coordinates: [(h[0] + t[0]) / 2, (h[1] + t[1]) / 2] } });
   }
-  out.push({ type: 'Feature', properties: { ...props, r: 'head' }, geometry: { type: 'Point', coordinates: at(0) } });
+  out.push({ type: 'Feature', properties: { ...props, r: 'head' }, geometry: { type: 'Point', coordinates: pointAt(tr, 0) } });
   if (props.sel) out.push({ type: 'Feature', properties: { ...props, r: 'glow' }, geometry: { type: 'LineString', coordinates: cut(tr, 0, off) } });
-  return at(off / 2);
+  return pointAt(tr, off * 0.5);
 }
 
 /* ---------- formation diagram (train card and detail): front of the train on the left ---------- */

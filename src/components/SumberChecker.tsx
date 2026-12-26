@@ -45,9 +45,11 @@ export default function SumberChecker() {
 
   useEffect(() => {
     let active = true;
-    setCheckedAt(
-      new Date().toLocaleString("id-ID", { dateStyle: "long", timeStyle: "short", timeZone: "Asia/Jakarta" }),
-    );
+    const startedAt = new Date().toLocaleString("id-ID", {
+      dateStyle: "long",
+      timeStyle: "short",
+      timeZone: "Asia/Jakarta",
+    });
     Promise.all(
       SOURCES.map(async (s): Promise<ProbeRow> => {
         const t0 = performance.now();
@@ -66,7 +68,10 @@ export default function SumberChecker() {
         }
       }),
     ).then((res) => {
-      if (active) setRows(res);
+      if (active) {
+        setCheckedAt(startedAt);
+        setRows(res);
+      }
     });
     return () => {
       active = false;

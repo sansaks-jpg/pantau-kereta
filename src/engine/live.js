@@ -1,26 +1,25 @@
-// Anti-trolling onboard calibration engine:
-// 1. Clicking "Saya di kereta ini" NEVER moves the train on 1 click.
-// 2. Requires 2 consecutive accurate GPS fixes (<= 80m accuracy, <= 120m from track)
-//    proving >= 80m FORWARD movement along the exact trip at train speed (12..360 km/h).
-// 3. On server mode, global train shift activates once >= 2 independent riders confirm (quorum);
-//    a single verified report is recorded as pending without disrupting other users.
-// 4. Once verified, the schedule offset persists up to 3 hours even if GPS disconnects.
-import { matchTrip } from './match.js';
+// Live onboard GPS calibration engine with multi-layer anti-cheat:
+// 1. Clicking "Saya di kereta ini" verifies the rider is genuinely on the train via 2 accurate GPS fixes
+//    (<= 80m accuracy, <= 120m from track) proving >= 50m physical forward movement along the route
+//    within the train type's realistic speed envelope (per-line max km/h + anti-teleport + sensor check).
+// 2. As soon as 1 passenger passes verification, the live GPS calibration immediately broadcasts to ALL users.
+// 3. Subsequent station stops & departures sync to the server too, and the calibration persists up to 3 hours
+//    even if the rider's GPS later disconnects.
+import { haversineM, isSuspiciousSample, matchTrip, maxSpeedKmhForLine } from './match.js';
 import { jakartaClock } from './sched.js';
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '';
 const IS_STATIC = process.env.NEXT_PUBLIC_STATIC_EXPORT === '1';
 export const LIVE_ENABLED = true;
 
-const MAX_TRACK_DIST_M = 120;
-const MAX_ACCURACY_M = 80;
-const MIN_FORWARD_M = 80;
-const MIN_SPEED_KMH = 12;
-const MAX_SPEED_KMH = 360;
+export const MAX_TRACK_DIST_M = 120;
+export const MAX_ACCURACY_M = 80;
+export const MIN_FORWARD_M = 50;
+const MIN_SPEED_KMH = 10;
 const MIN_DELAY_SEC = -8 * 60;
 const MAX_DELAY_SEC = 2 * 3600;
-const POLL_EVERY = 15000;
-const RECALIBRATE_EVERY = 30000;
+const POLL_EVERY = 8000;
+const RECALIBRATE_EVERY = 12000;
 const CALIBRATION_TTL_MS = 3 * 3600e3;
 const LS_KEY = 'pantau-kereta:calibrations';
 
@@ -50,6 +49,8 @@ export const liveList = () => {
   return out;
 };
 
+export const liveCount = () => liveList().filter((x) => x.confirmed).length;
+
 export const sharing = () => share;
 
 export const delayText = (sec) => {
@@ -67,8 +68,8 @@ export const ageText = (sec) => {
 function device() {
   try {
     let id = localStorage.getItem('pantau-kereta:device');
-    if (!id) {
-      id = crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    if (!id || !/^[a-zA-Z0-9_-]{8,64}$/.test(id)) {
+      id = (crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^a-zA-Z0-9_-]/g, '');
       localStorage.setItem('pantau-kereta:device', id);
     }
     return id;
@@ -86,7 +87,7 @@ function loadLocalCalibrations() {
       live.set(k, {
         delay: v.delay,
         riders: v.riders || 1,
-        confirmed: !!v.confirmed,
+        confirmed: true,
         speed: v.speed ?? null,
         age: Math.max(0, Math.round((now - v.savedAt) / 1000)),
         got: now,
@@ -96,12 +97,12 @@ function loadLocalCalibrations() {
   } catch {}
 }
 
-function saveLocalCalibration(date, id, delay, speed = null, confirmed = true, riders = 1) {
+function saveLocalCalibration(date, id, delay, speed = null, confirmed = true, riders = 1, isLocal = IS_STATIC) {
   const key = `${date}|${id}`;
   const now = Date.now();
   const prev = live.get(key);
   const blended = prev ? Math.round(prev.delay * 0.25 + delay * 0.75) : Math.round(delay);
-  live.set(key, { delay: blended, riders: Math.max(riders, prev?.riders || 1), confirmed, speed, age: 0, got: now, local: IS_STATIC });
+  live.set(key, { delay: blended, riders: Math.max(riders, prev?.riders || 1), confirmed, speed, age: 0, got: now, local: isLocal });
   try {
     const raw = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
     for (const [k, v] of Object.entries(raw)) {
@@ -129,7 +130,8 @@ async function poll() {
     const r = await fetch(`${BASE}/api/live`, { cache: 'no-store' });
     if (!r.ok) return;
     const { trains } = await r.json();
-    const before = [...live.keys()].join();
+    const sig = (m) => [...m.entries()].map(([k, v]) => `${k}:${Math.round(v.delay / 15)}:${v.riders}:${v.confirmed ? 1 : 0}`).sort().join('|');
+    const before = sig(live);
     const got = Date.now();
     const seen = new Set();
     for (const t of trains) {
@@ -148,7 +150,7 @@ async function poll() {
     for (const [k, v] of live) {
       if (!seen.has(k) && !v.local) live.delete(k);
     }
-    onChange([...live.keys()].join() !== before);
+    onChange(sig(live) !== before);
   } catch {}
 }
 
@@ -163,7 +165,7 @@ export function initLive(cb) {
   }
 }
 
-/** Snap a GPS fix to the trip locally; returns { dist, delay, s } or { error }. */
+/** Snap a GPS fix to the trip locally; returns { dist, delay, s, stopIdx, maxKmh } or { error }. */
 function snapFix(id, date, lat, lng) {
   if (!engineRef) return { error: 'Jadwal belum siap.' };
   const now = jakartaClock();
@@ -178,19 +180,72 @@ function snapFix(id, date, lat, lng) {
   if (m.delay < MIN_DELAY_SEC || m.delay > MAX_DELAY_SEC) {
     return { error: 'Selisih waktu tidak cocok dengan jadwal kereta ini.' };
   }
-  return m;
+  const line = engineRef.lines.get(trip.line);
+  return { ...m, maxKmh: maxSpeedKmhForLine(line) };
 }
 
-/** Process incoming GPS fixes through the 2-point forward-motion verification gate. */
+/** Push a verified fix to /api/live so ALL other users immediately see the live train position. */
+async function pushServerPing(s, payload, fallbackDelay, speedMs, okText) {
+  if (IS_STATIC) {
+    const calibrated = saveLocalCalibration(s.date, s.id, fallbackDelay, speedMs, true, 1, true);
+    s.verified = true;
+    s.status = 'ok';
+    s.delay = calibrated;
+    s.message = `${okText(calibrated, 1, true)}`;
+    onChange(true);
+    return;
+  }
+  try {
+    const r = await fetch(`${BASE}/api/live`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ tripId: s.id, date: s.date, device: device(), ...payload }),
+    });
+    const j = await r.json();
+    if (share !== s) return;
+    if (r.ok) {
+      saveLocalCalibration(s.date, s.id, j.delay, speedMs, !!j.confirmed, j.riders || 1, false);
+      s.verified = true;
+      s.status = 'ok';
+      s.delay = j.delay;
+      s.message = okText(j.delay, j.riders || 1, false);
+      poll();
+    } else {
+      s.status = 'warn';
+      s.message = j.error || 'Verifikasi posisi ditolak anti-cheat server.';
+    }
+  } catch {
+    const calibrated = saveLocalCalibration(s.date, s.id, fallbackDelay, speedMs, true, 1, true);
+    if (share === s) {
+      s.verified = true;
+      s.status = 'ok';
+      s.delay = calibrated;
+      s.message = okText(calibrated, 1, true);
+    }
+  }
+  onChange(true);
+}
+
+/** Process incoming GPS fixes through the 2-point kinematic + anti-cheat verification gate. */
 async function handlePosition(pos) {
   const s = share;
   if (!s) return;
   const { latitude: lat, longitude: lng, accuracy } = pos.coords;
+  const gpsSpeed = Number.isFinite(pos.coords.speed) && pos.coords.speed >= 0 ? Number(pos.coords.speed.toFixed(2)) : null;
   const ts = Date.now();
 
   if (!Number.isFinite(accuracy) || accuracy > MAX_ACCURACY_M) {
     s.status = 'warn';
     s.message = `Akurasi GPS masih ${Math.round(accuracy || 999)} m (butuh ≤ ${MAX_ACCURACY_M} m). Dekatkan ke jendela.`;
+    onChange(true);
+    return;
+  }
+
+  if (isSuspiciousSample({ lat, lng, accuracy, ts }, MAX_ACCURACY_M)) {
+    s.status = 'warn';
+    s.anchor = null;
+    s.progressM = 0;
+    s.message = 'Sinyal GPS terindikasi tidak wajar / mock GPS (anti-cheat).';
     onChange(true);
     return;
   }
@@ -205,22 +260,34 @@ async function handlePosition(pos) {
     return;
   }
 
-  const sample = { lat, lng, accuracy, ts, s: m.s, delay: m.delay };
+  const maxKmh = m.maxKmh || 145;
+  const sample = { lat, lng, accuracy, ts, speed: gpsSpeed, s: m.s, delay: m.delay };
 
-  // Step 1: lock first anchor sample on track (never moves the train yet!)
+  // Step 1: lock initial anchor sample on track
   if (!s.anchor) {
     s.anchor = sample;
     s.progressM = 0;
     s.status = 'wait';
-    s.message = `Titik awal di rel terkunci · tunggu kereta melaju ${MIN_FORWARD_M} m untuk verifikasi`;
+    s.message = `Titik awal di rel terkunci · tunggu kereta melaju ${MIN_FORWARD_M} m untuk siaran live`;
     onChange(true);
     return;
   }
 
   const dtSec = (ts - s.anchor.ts) / 1000;
   const ds = sample.s - s.anchor.s;
+  const chordM = haversineM(s.anchor.lat, s.anchor.lng, lat, lng);
 
-  // Moving backward along the route? Reset anchor so cars/trains in opposite direction fail verification
+  // Anti-teleport / fake-GPS joystick jump detector
+  if (dtSec > 0.5 && chordM > 150 && (chordM / dtSec) * 3.6 > maxKmh * 1.15) {
+    s.anchor = sample;
+    s.progressM = 0;
+    s.status = 'warn';
+    s.message = 'Lonjakan GPS tidak wajar terdeteksi (anti-cheat). Mengulang verifikasi…';
+    onChange(true);
+    return;
+  }
+
+  // Moving backward along the route? Reset anchor so opposite-direction trains never get misreported
   if (ds < -25) {
     s.anchor = sample;
     s.progressM = 0;
@@ -230,8 +297,8 @@ async function handlePosition(pos) {
     return;
   }
 
-  // Anchor too old (> 160s) without enough movement -> refresh anchor
-  if (dtSec > 160 && ds < MIN_FORWARD_M) {
+  // Anchor stale (> 145s) without enough forward movement -> refresh anchor
+  if (dtSec > 145 && ds < MIN_FORWARD_M) {
     s.anchor = sample;
     s.progressM = 0;
     s.status = 'wait';
@@ -242,14 +309,9 @@ async function handlePosition(pos) {
 
   s.progressM = Math.max(0, Math.min(MIN_FORWARD_M, Math.round(ds)));
 
-  // Once already verified on this moving train, if the train is genuinely stationary at a station:
-  // 1) Sync the station stop ONCE when entering or if scheduled departure passed while still stationary.
-  // 2) Keep refreshing s.anchor while stationary so when the train departs, dtSec starts fresh and speed passes >= 12 km/h.
-  // 3) As soon as ds >= 15m forward (train departing), NEVER pin it back to the station!
-  const gpsSpeed = Number.isFinite(pos.coords.speed) ? pos.coords.speed : null;
+  // Already verified onboard rider stopped at a station: sync dwell ONCE to server so ALL users see it
   const stationaryAtStop = s.verified && m.stopIdx >= 0 && Math.abs(ds) < 15 && (gpsSpeed === null || gpsSpeed < 1.5);
   if (stationaryAtStop) {
-    // Keep anchor fresh at departure moment so acceleration out of the station isn't diluted by dwell time
     if (dtSec >= 6) s.anchor = sample;
     const trip = engineRef?.day(s.date)?.byId.get(s.id);
     const curLive = liveOf(s.date, s.id);
@@ -258,36 +320,23 @@ async function handlePosition(pos) {
     const curVTime = nowC.sec + dayOff - (curLive?.delay || 0);
     const curState = trip ? engineRef.state(trip, curVTime) : null;
     const alreadyDwellingHere = curState?.kind === 'dwell' && curState.at === m.stopIdx;
-    // Only calibrate if not already shown dwelling at this stop (avoids pinning train forever after departure)
     if (!alreadyDwellingHere && ts - s.last >= 8000) {
       s.last = ts;
       const stName = trip ? engineRef.st.get(trip.sids[m.stopIdx])?.name || trip.sids[m.stopIdx] : 'stasiun';
-      const calibrated = saveLocalCalibration(s.date, s.id, m.delay, 0, true, curLive?.riders || 1);
-      s.status = 'ok';
-      s.delay = calibrated;
-      s.message = `Berhenti di ${stName} (${delayText(calibrated)}) · lanjut otomatis saat berangkat`;
-      onChange(true);
+      const currSample = { lat, lng, accuracy, ts, speed: gpsSpeed };
+      await pushServerPing(
+        s,
+        { curr: currSample, sync: true },
+        m.delay,
+        0,
+        (dl, _riders, local) => `Berhenti di ${stName} (${delayText(dl)}) · ${local ? 'tersimpan lokal' : 'live ke semua pengguna'}`,
+      );
     }
     return;
   }
 
-  // After verification, if train is moving forward out of a station (ds >= 40m, speed >= 10 km/h), recalibrate quickly
-  if (s.verified && ds >= 40 && dtSec >= 3 && ts - s.last >= 10000) {
-    const depSpeedKmh = (ds / dtSec) * 3.6;
-    if (depSpeedKmh >= 10 && depSpeedKmh <= MAX_SPEED_KMH) {
-      s.last = ts;
-      s.anchor = sample;
-      const curLive = liveOf(s.date, s.id);
-      const calibrated = saveLocalCalibration(s.date, s.id, m.delay, Number((ds / dtSec).toFixed(1)), curLive ? curLive.confirmed : true, curLive?.riders || 1);
-      s.status = 'ok';
-      s.delay = calibrated;
-      s.message = `Kereta berjalan (${delayText(calibrated)}) · tetap aktif 3 jam walau GPS putus`;
-      onChange(true);
-      return;
-    }
-  }
-
-  if (ds < MIN_FORWARD_M || dtSec < 4) {
+  // Already verified rider departing out of a station (ds >= 50 m, dtSec >= 4s): sync promptly to ALL users!
+  if (ds < MIN_FORWARD_M || dtSec < 4 || chordM < 25) {
     s.status = 'wait';
     s.message = `Memverifikasi gerak kereta: ${s.progressM}/${MIN_FORWARD_M} m searah rel…`;
     onChange(true);
@@ -295,67 +344,66 @@ async function handlePosition(pos) {
   }
 
   const speedKmh = (ds / dtSec) * 3.6;
-  if (speedKmh < MIN_SPEED_KMH || speedKmh > MAX_SPEED_KMH) {
+  if (speedKmh < MIN_SPEED_KMH || speedKmh > maxKmh) {
     s.anchor = sample;
     s.progressM = 0;
     s.status = 'warn';
-    s.message = `Kecepatan (${Math.round(speedKmh)} km/jam) belum sesuai kereta. Menunggu sampel berikutnya…`;
+    s.message = `Kecepatan (${Math.round(speedKmh)} km/jam) di luar batas wajar kereta ini (10–${maxKmh} km/jam).`;
     onChange(true);
     return;
   }
 
-  // Passed 2-point forward-motion kinematic verification!
+  // Sensor speed cross-check
+  if (gpsSpeed !== null && Math.abs(gpsSpeed * 3.6 - speedKmh) > Math.max(55, maxKmh * 0.65)) {
+    s.anchor = sample;
+    s.progressM = 0;
+    s.status = 'warn';
+    s.message = 'Kecepatan sensor GPS tidak konsisten dengan gerak peta (anti-cheat).';
+    onChange(true);
+    return;
+  }
+
+  // Passed 2-point forward-motion + anti-cheat verification -> immediately broadcast live to ALL users!
   if (s.verified && ts - s.last < RECALIBRATE_EVERY) return;
   s.last = ts;
-  const prevSample = { lat: s.anchor.lat, lng: s.anchor.lng, accuracy: s.anchor.accuracy, ts: s.anchor.ts };
-  const currSample = { lat, lng, accuracy, ts };
-  // Slide anchor forward for next verification cycle
+  const prevSample = { lat: s.anchor.lat, lng: s.anchor.lng, accuracy: s.anchor.accuracy, ts: s.anchor.ts, speed: s.anchor.speed };
+  const currSample = { lat, lng, accuracy, ts, speed: gpsSpeed };
   s.anchor = sample;
 
-  if (IS_STATIC) {
-    const calibrated = saveLocalCalibration(s.date, s.id, m.delay, Number((ds / dtSec).toFixed(1)), true, 1);
-    s.verified = true;
-    s.status = 'ok';
-    s.delay = calibrated;
-    s.message = `Terverifikasi (${delayText(calibrated)}) · tetap aktif 3 jam walau GPS putus`;
-    onChange(true);
-    return;
-  }
-
-  try {
-    const r = await fetch(`${BASE}/api/live`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ tripId: s.id, date: s.date, prev: prevSample, curr: currSample, device: device() }),
-    });
-    const j = await r.json();
-    if (share !== s) return;
-    if (r.ok) {
-      saveLocalCalibration(s.date, s.id, j.delay, Number((ds / dtSec).toFixed(1)), !!j.confirmed, j.riders || 1);
-      s.verified = true;
-      s.status = 'ok';
-      s.delay = j.delay;
-      s.message = j.confirmed
-        ? `Terkonfirmasi ${j.riders} penumpang (${delayText(j.delay)}) · tetap aktif walau GPS putus`
-        : `Terverifikasi (${delayText(j.delay)}) · menunggu 1 penumpang lain untuk konfirmasi global`;
-      poll();
-    } else {
-      s.status = 'warn';
-      s.message = j.error || 'Verifikasi posisi ditolak server.';
-    }
-  } catch {
-    const calibrated = saveLocalCalibration(s.date, s.id, m.delay, Number((ds / dtSec).toFixed(1)), true, 1);
-    if (share === s) {
-      s.verified = true;
-      s.status = 'ok';
-      s.delay = calibrated;
-      s.message = `Terverifikasi lokal (${delayText(calibrated)}) · tetap aktif walau sinyal putus`;
-    }
-  }
-  onChange(true);
+  await pushServerPing(
+    s,
+    { prev: prevSample, curr: currSample },
+    m.delay,
+    Number((ds / dtSec).toFixed(1)),
+    (dl, riders, local) => local
+      ? `Terverifikasi lokal (${delayText(dl)}) · tetap aktif 3 jam walau GPS putus`
+      : `Live GPS aktif · tampil ke semua pengguna (${delayText(dl)}${riders > 1 ? ` · ${riders} pelapor` : ''})`,
+  );
 }
 
-/** Start verified onboard check-in. Never shifts the train until 2-point forward motion passes. */
+/** Community anti-cheat flag for a suspicious single-rider live GPS report. */
+export async function flagLive(id, date) {
+  if (IS_STATIC) {
+    removeLocalCalibration(date, id);
+    onChange(true);
+    return { ok: true, cleared: true, message: 'Kalibrasi lokal dihapus.' };
+  }
+  try {
+    const r = await fetch(`${BASE}/api/live`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ tripId: id, date }),
+    });
+    const j = await r.json();
+    if (j.cleared) removeLocalCalibration(date, id);
+    poll();
+    return { ok: r.ok, ...j };
+  } catch {
+    return { ok: false, message: 'Gagal menghubungi server.' };
+  }
+}
+
+/** Start verified onboard live GPS sharing. 1 verified rider broadcasts immediately to all users. */
 export function startShare(id, date, label) {
   if (!navigator.geolocation) return 'Perangkat ini tidak mendukung GPS.';
   stopShare(true);
@@ -381,7 +429,7 @@ export function startShare(id, date, label) {
         e.code === 1
           ? 'Izin lokasi ditolak. Aktifkan di pengaturan browser.'
           : s.verified && s.delay !== null
-            ? `GPS terputus · kalibrasi (${delayText(s.delay)}) tetap aktif`
+            ? `GPS terputus · live (${delayText(s.delay)}) tetap aktif`
             : 'GPS belum dapat sinyal. Coba dekat jendela.';
       onChange(true);
     },
@@ -413,8 +461,7 @@ export function retractShare(id, date) {
 }
 
 /**
- * Shift the timetable engine ONLY for confirmed calibrations (or locally verified on this device).
- * Pending single-user reports from strangers NEVER hijack the map!
+ * Shift the timetable engine for live verified calibrations (1 verified rider broadcasts globally).
  */
 export function attachLive(E, simulating) {
   engineRef = E;

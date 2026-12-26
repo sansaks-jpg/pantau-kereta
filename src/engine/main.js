@@ -572,8 +572,8 @@ function drawTrains(run, now, in3d) {
     visible.push(r);
   }
 
-  // Use zero-collision track lanes at zoom >= 11 (2D sprites & 3D cars both separate cleanly onto double/DDT tracks!)
-  const lanes = z >= 11 ? (in3d && lastLanes.size ? lastLanes : laneResolver.resolve(visible, E, lenOfTrip, cars ? sc : 1, now)) : null;
+  // Use zero-collision track lanes at zoom >= 11 with consistent scale across the 2D -> 3D zoom 14 boundary
+  const lanes = z >= 11 ? (in3d && lastLanes.size ? lastLanes : laneResolver.resolve(visible, E, lenOfTrip, sc, now)) : null;
 
   let selRun = null;
   for (const r of visible) {

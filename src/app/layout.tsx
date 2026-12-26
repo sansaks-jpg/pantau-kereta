@@ -8,7 +8,7 @@ import "./globals.css";
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
-const THEME = `try{var t=localStorage.getItem('pantau-kereta:theme');document.documentElement.dataset.theme=t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch(e){}`;
+const THEME = `try{var t=localStorage.getItem('pantau-kereta:theme');document.documentElement.dataset.theme=t||'light'}catch(e){document.documentElement.dataset.theme='light'}`;
 
 export const metadata: Metadata = {
   title: "Pantau Kereta · Peta & Jadwal Kereta Indonesia",

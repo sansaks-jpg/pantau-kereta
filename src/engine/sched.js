@@ -45,7 +45,7 @@ function angDiff(b1, b2) {
   const d = Math.abs(b1 - b2) % 360;
   return d > 180 ? 360 - d : d;
 }
-/** Remove spurious station-end overshoot U-turn spikes (where a snapped OSM node sits behind a station). */
+/** Remove spurious station-end overshoot U-turns, orthogonal L-stubs, and sharp interior micro-kinks. */
 export function cleanSegCoords(raw) {
   if (!raw || raw.length < 2) return raw || [];
   const pts = [raw[0]];
@@ -55,7 +55,10 @@ export function cleanSegCoords(raw) {
   const isEndSpike = (a, b, c, shortDist, longDist) => {
     if (shortDist < 1 || longDist < 1) return true;
     const diff = angDiff(bearingOf(a, b), bearingOf(b, c));
-    return diff > 95 && shortDist <= 450 && shortDist <= longDist * 1.1;
+    if (diff > 95 && shortDist <= 450 && shortDist <= longDist * 1.1) return true;
+    if (diff >= 70 && shortDist <= 140 && shortDist <= longDist * 0.9) return true;
+    if (diff >= 50 && shortDist <= 55 && shortDist <= longDist * 0.85) return true;
+    return false;
   };
   while (pts.length >= 3) {
     if (isEndSpike(pts[0], pts[1], pts[2], haversine(pts[0], pts[1]), haversine(pts[1], pts[2]))) pts.splice(1, 1);
@@ -65,6 +68,21 @@ export function cleanSegCoords(raw) {
     const n = pts.length;
     if (isEndSpike(pts[n - 3], pts[n - 2], pts[n - 1], haversine(pts[n - 2], pts[n - 1]), haversine(pts[n - 3], pts[n - 2]))) pts.splice(n - 2, 1);
     else break;
+  }
+  // Remove tiny sharp interior micro-zigzags (e.g., OSM node glitches) without flattening real curves
+  for (let pass = 0; pass < 2 && pts.length >= 4; pass++) {
+    let removed = false;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const d1 = haversine(pts[i - 1], pts[i]);
+      const d2 = haversine(pts[i], pts[i + 1]);
+      const diff = angDiff(bearingOf(pts[i - 1], pts[i]), bearingOf(pts[i], pts[i + 1]));
+      if (diff > 105 && Math.min(d1, d2) <= 65) {
+        pts.splice(i, 1);
+        i--;
+        removed = true;
+      }
+    }
+    if (!removed) break;
   }
   return pts;
 }
@@ -250,19 +268,20 @@ export class Engine {
   /** Accurate track-aligned bearing while dwelling at station index `idx`. */
   dwellBearing(trip, idx) {
     const { sids } = trip, n = sids.length;
-    if (idx === 0 && n > 1) {
-      const pl = this.seg(sids[0], sids[1]);
-      return pl.len ? along(pl, 0).bearing : 0;
-    }
-    if (idx >= n - 1 && n > 1) {
-      const pl = this.seg(sids[n - 2], sids[n - 1]);
-      return pl.len ? along(pl, 1).bearing : 0;
-    }
+    const endBearing = (pl, atStart) => {
+      if (!pl || pl.len < 1) return null;
+      const span = Math.min(45, pl.len) / pl.len;
+      const a = atStart ? along(pl, 0).p : along(pl, 1 - span).p;
+      const b = atStart ? along(pl, span).p : along(pl, 1).p;
+      return bearingOf(a, b);
+    };
+    if (idx === 0 && n > 1) return endBearing(this.seg(sids[0], sids[1]), true) ?? 0;
+    if (idx >= n - 1 && n > 1) return endBearing(this.seg(sids[n - 2], sids[n - 1]), false) ?? 0;
     if (idx > 0 && idx < n - 1) {
-      const prev = this.seg(sids[idx - 1], sids[idx]);
-      const next = this.seg(sids[idx], sids[idx + 1]);
-      if (next.len) return along(next, 0).bearing;
-      if (prev.len) return along(prev, 1).bearing;
+      const nextB = endBearing(this.seg(sids[idx], sids[idx + 1]), true);
+      if (nextB !== null) return nextB;
+      const prevB = endBearing(this.seg(sids[idx - 1], sids[idx]), false);
+      if (prevB !== null) return prevB;
     }
     return 0;
   }

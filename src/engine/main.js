@@ -142,11 +142,11 @@ async function boot() {
   E.freightOn = (l) => modeOn(S.modes, 'barang') && S.fcats.includes(l?.cat);
   attachLive(E, () => !!S.at);
   bar(0.85);
+  initLive((changed) => { drawShareBar(); if (changed && !busyTyping()) render(true); });
   initMap();
   bindUI();
   render();
   setInterval(tick, 1000); tick();
-  initLive((changed) => { drawShareBar(); if (changed && !busyTyping()) render(true); });
   tryAutoGps();
   initReports(() => { if (!busyTyping() && (S.detail ? ['station', 'train'].includes(S.detail.type) : S.tab === 'lapor' || S.tab === 'peta') && !S.q) render(true); });
   setInterval(() => { if (!document.hidden && !busyTyping()) render(true); }, 15000);

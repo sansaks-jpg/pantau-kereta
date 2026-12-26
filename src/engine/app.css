@@ -192,6 +192,11 @@ button.row:active{background:var(--elev)}
 .lnk{color:var(--accent);font-weight:700;font-size:12px}
 
 /* ── detail ── */
+.sign{display:grid;gap:4px;padding:12px 14px;border-radius:10px;background:var(--card);border:1px solid var(--border)}
+.sign b{font-weight:800;font-size:18px;letter-spacing:-.02em;line-height:1.25}
+.sign span{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:12px;color:var(--text2)}
+.sign code{font:800 10.5px var(--font);color:var(--text);background:var(--elev);padding:2px 6px;border-radius:4px}
+.sign i{display:flex;gap:4px;margin-top:4px}.sign i em{display:block;height:4px;flex:1;max-width:36px;border-radius:2px}
 .dhead{display:flex;align-items:center;gap:12px}
 .dhead .lb{min-width:44px;height:44px;border-radius:8px;font-size:13.5px}
 .dhead .t{flex:1;min-width:0;display:grid}.dhead .t b{font-weight:800;font-size:18px;letter-spacing:-.02em;line-height:1.25}.dhead .t span{font-size:12px;color:var(--text2)}

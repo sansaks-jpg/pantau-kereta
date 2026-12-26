@@ -242,19 +242,49 @@ async function handlePosition(pos) {
 
   s.progressM = Math.max(0, Math.min(MIN_FORWARD_M, Math.round(ds)));
 
-  // Once already verified on this moving train, if the train stops at a station, sync the station dwell into the schedule!
-  if (s.verified && m.stopIdx >= 0 && (ds < MIN_FORWARD_M || dtSec < 4)) {
-    if (ts - s.last >= 8000) {
+  // Once already verified on this moving train, if the train is genuinely stationary at a station:
+  // 1) Sync the station stop ONCE when entering or if scheduled departure passed while still stationary.
+  // 2) Keep refreshing s.anchor while stationary so when the train departs, dtSec starts fresh and speed passes >= 12 km/h.
+  // 3) As soon as ds >= 15m forward (train departing), NEVER pin it back to the station!
+  const gpsSpeed = Number.isFinite(pos.coords.speed) ? pos.coords.speed : null;
+  const stationaryAtStop = s.verified && m.stopIdx >= 0 && Math.abs(ds) < 15 && (gpsSpeed === null || gpsSpeed < 1.5);
+  if (stationaryAtStop) {
+    // Keep anchor fresh at departure moment so acceleration out of the station isn't diluted by dwell time
+    if (dtSec >= 6) s.anchor = sample;
+    const trip = engineRef?.day(s.date)?.byId.get(s.id);
+    const curLive = liveOf(s.date, s.id);
+    const nowC = jakartaClock();
+    const dayOff = Math.round((Date.parse(nowC.date) - Date.parse(s.date)) / 864e5) * 86400;
+    const curVTime = nowC.sec + dayOff - (curLive?.delay || 0);
+    const curState = trip ? engineRef.state(trip, curVTime) : null;
+    const alreadyDwellingHere = curState?.kind === 'dwell' && curState.at === m.stopIdx;
+    // Only calibrate if not already shown dwelling at this stop (avoids pinning train forever after departure)
+    if (!alreadyDwellingHere && ts - s.last >= 8000) {
       s.last = ts;
-      const trip = engineRef?.day(s.date)?.byId.get(s.id);
       const stName = trip ? engineRef.st.get(trip.sids[m.stopIdx])?.name || trip.sids[m.stopIdx] : 'stasiun';
-      const calibrated = saveLocalCalibration(s.date, s.id, m.delay, 0, true, liveOf(s.date, s.id)?.riders || 1);
+      const calibrated = saveLocalCalibration(s.date, s.id, m.delay, 0, true, curLive?.riders || 1);
       s.status = 'ok';
       s.delay = calibrated;
-      s.message = `Berhenti di ${stName} (${delayText(calibrated)}) · jadwal diperbarui`;
+      s.message = `Berhenti di ${stName} (${delayText(calibrated)}) · lanjut otomatis saat berangkat`;
       onChange(true);
     }
     return;
+  }
+
+  // After verification, if train is moving forward out of a station (ds >= 40m, speed >= 10 km/h), recalibrate quickly
+  if (s.verified && ds >= 40 && dtSec >= 3 && ts - s.last >= 10000) {
+    const depSpeedKmh = (ds / dtSec) * 3.6;
+    if (depSpeedKmh >= 10 && depSpeedKmh <= MAX_SPEED_KMH) {
+      s.last = ts;
+      s.anchor = sample;
+      const curLive = liveOf(s.date, s.id);
+      const calibrated = saveLocalCalibration(s.date, s.id, m.delay, Number((ds / dtSec).toFixed(1)), curLive ? curLive.confirmed : true, curLive?.riders || 1);
+      s.status = 'ok';
+      s.delay = calibrated;
+      s.message = `Kereta berjalan (${delayText(calibrated)}) · tetap aktif 3 jam walau GPS putus`;
+      onChange(true);
+      return;
+    }
   }
 
   if (ds < MIN_FORWARD_M || dtSec < 4) {

@@ -34,7 +34,7 @@ export function matchTrip(E, trip, t, p) {
     if (q.dist > 1500) continue;
     let at;
     // standing at a station: any time between arrival and departure is "on time"
-    const near = q.s < 150 ? i : q.s > pl.len - 150 ? i + 1 : -1;
+    const near = q.s < 80 ? i : q.s > pl.len - 80 ? i + 1 : -1;
     const stopIdx = near >= 0 && (trip.flags[near] & 1) ? near : -1;
     if (stopIdx >= 0) {
       const lo = stopIdx === 0 ? V.dep[0] - 60 : V.arr[stopIdx];

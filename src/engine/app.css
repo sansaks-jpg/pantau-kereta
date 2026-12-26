@@ -33,15 +33,11 @@ svg.i{width:19px;height:19px;flex:none;fill:currentColor;display:block}
 :root[data-theme=dark] .app .maplibregl-ctrl-attrib{background:rgba(22,27,34,.75)!important;border-color:rgba(255,255,255,.1);color:var(--text2)!important}
 :root[data-theme=dark] .app .maplibregl-ctrl-attrib-button{filter:invert(1) brightness(.85)}
 
-/* ── mobile floating search + status bar ── */
-.mob-bar{position:absolute;z-index:35;top:calc(var(--safe-t) + 10px);left:10px;right:10px;display:flex;align-items:center;gap:6px;pointer-events:none}
-.mob-bar>*{pointer-events:auto}
-.mob-search{flex:1;min-width:0;display:flex;align-items:center;gap:9px;height:44px;padding:0 14px;border-radius:22px;background:var(--card);border:1px solid var(--border);box-shadow:var(--shadow);color:var(--text2);font-weight:600;font-size:13.5px}
+/* ── mobile floating search bar (single clean Google Maps-style pill) ── */
+.mob-bar{position:absolute;z-index:35;top:calc(var(--safe-t) + 10px);left:10px;right:10px;display:flex;align-items:center}
+.mob-search{flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:44px;padding:0 15px;border-radius:22px;background:var(--card);border:1px solid var(--border);box-shadow:var(--shadow);color:var(--text2);font-weight:600;font-size:13.5px}
 .mob-search span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mob-search svg.i{color:var(--text3);width:18px;height:18px}
-.mob-pill{flex:none;display:inline-flex;align-items:center;gap:6px;height:44px;padding:0 12px;border-radius:22px;background:var(--card);border:1px solid var(--border);box-shadow:var(--shadow);font-weight:800;font-size:12.5px;font-variant-numeric:tabular-nums}
-.mob-pill .live-dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
-.mob-icon{flex:none;width:44px;height:44px;border-radius:22px;background:var(--card);border:1px solid var(--border);box-shadow:var(--shadow);display:grid;place-items:center}
 .app[data-panel=open] .mob-bar{display:none}
 
 /* ── mode chips over the map (single sleek scrollable row on all viewports) ── */
@@ -81,37 +77,34 @@ svg.i{width:19px;height:19px;flex:none;fill:currentColor;display:block}
 .gps-fab[data-gps=compass] .gps-ic-nav{display:block;transform:rotate(0deg)}
 @keyframes gps-pulse{0%,100%{box-shadow:0 0 0 0 rgba(26,115,232,.35),var(--shadow)}50%{box-shadow:0 0 0 8px rgba(26,115,232,0),var(--shadow)}}
 
-/* ── floating Live GPS count notification pill (mobile & desktop map bottom-left) ── */
-.live-pill{position:absolute;z-index:33;left:12px;bottom:calc(var(--nav) + 32px + var(--safe-b));display:inline-flex;align-items:center;gap:9px;min-height:42px;padding:5px 14px 5px 12px;border-radius:22px;background:var(--card);color:var(--text);border:1px solid var(--border);box-shadow:var(--shadow);text-align:left;transition:left .2s ease,bottom .2s ease,transform .12s,background .15s,border-color .15s}
-.live-pill:hover{background:var(--soft);border-color:var(--text3)}
+/* ── slim single-line Live GPS count indicator (bottom-left of map) ── */
+.live-pill{position:absolute;z-index:33;left:12px;bottom:calc(var(--nav) + 14px + var(--safe-b));display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 12px;border-radius:17px;background:var(--card);color:var(--text2);border:1px solid var(--border);box-shadow:var(--shadow-sm);font-size:11.5px;transition:left .2s ease,bottom .2s ease,transform .12s,background .15s,border-color .15s}
+.live-pill:hover{background:var(--soft);color:var(--text)}
 .live-pill:active{transform:scale(.97)}
-.live-pill .lp-dot,.pulse{width:9px;height:9px;border-radius:50%;background:#7c8591;flex:none}
-.live-pill[data-active="1"]{border-color:var(--ok);background:var(--card);box-shadow:0 0 0 3px rgba(24,169,87,.16),var(--shadow)}
+.live-pill .lp-dot,.pulse{width:8px;height:8px;border-radius:50%;background:#9aa3ae;flex:none}
+.live-pill b{font-weight:700;font-variant-numeric:tabular-nums}
+.live-pill[data-active="1"]{border-color:var(--ok);color:var(--ok);box-shadow:0 0 0 2px rgba(24,169,87,.14),var(--shadow-sm)}
 .live-pill[data-active="1"] .lp-dot,.pulse{background:#18a957;animation:lp-pulse 1.8s ease-in-out infinite}
-@keyframes lp-pulse{0%,100%{box-shadow:0 0 0 0 rgba(24,169,87,.45)}55%{box-shadow:0 0 0 7px rgba(24,169,87,0)}}
-.live-pill .lp-txt{display:grid;line-height:1.2;gap:1px}
-.live-pill b{font-weight:800;font-size:12px;font-variant-numeric:tabular-nums}
-.live-pill small{font-size:10px;font-weight:600;color:var(--text2)}
-.live-pill[data-active="1"] b{color:var(--ok)}
+@keyframes lp-pulse{0%,100%{box-shadow:0 0 0 0 rgba(24,169,87,.4)}55%{box-shadow:0 0 0 6px rgba(24,169,87,0)}}
 .pulse.wait,.pulse.warn{background:var(--signal);animation:none}
 .app[data-sharing] .live-pill,.app[data-card] .live-pill,.app[data-following] .live-pill,.app[data-panel=open] .live-pill{display:none}
 .app[data-card] .gps-fab{bottom:calc(var(--nav) + 32px + var(--safe-b));z-index:20}
 
 /* ── floating live train-follow pill bar (mobile & desktop) ── */
-.followbar{position:absolute;z-index:45;left:10px;right:70px;bottom:calc(var(--nav) + 30px + var(--safe-b));display:flex;align-items:center;gap:10px;padding:8px 8px 8px 10px;border-radius:14px;background:#111418;color:#fff;border:1px solid #2b313a;box-shadow:var(--shadow)}
+.followbar{position:absolute;z-index:45;left:10px;right:70px;bottom:calc(var(--nav) + 14px + var(--safe-b));display:flex;align-items:center;gap:10px;padding:8px 8px 8px 10px;border-radius:14px;background:var(--card);color:var(--text);border:1px solid var(--border);box-shadow:var(--shadow)}
 .followbar .fb-info{flex:1;min-width:0;display:grid;gap:1px}
 .followbar b{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.followbar span{font-size:11px;color:#b2bac4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.followbar span{font-size:11px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .followbar .fb-acts{display:flex;gap:4px;flex:none}
-.followbar button{height:30px;padding:0 10px;border-radius:8px;background:#262d36;color:#fff;font-weight:700;font-size:11.5px;display:grid;place-items:center}
-.followbar button.fb-det{background:var(--signal);color:#111418}
+.followbar button{height:30px;padding:0 10px;border-radius:8px;background:var(--elev);color:var(--text);font-weight:700;font-size:11.5px;display:grid;place-items:center}
+.followbar button.fb-det{background:var(--primary);color:var(--onp)}
 .followbar button.fb-x{width:30px;padding:0}
 .followbar button.fb-x svg.i{width:15px;height:15px}
 .app[data-panel=open] .followbar,.app[data-sim] .followbar{display:none}
 
 /* ── layers dialog ── */
-.layers{position:absolute;z-index:46;right:60px;top:calc(var(--safe-t) + 106px);width:min(290px,calc(100% - 76px));max-height:calc(100% - 220px);overflow:auto;background:var(--card);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);padding:14px 16px}
-.layers h3{font-weight:800;font-size:15px;display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.layers{position:absolute;z-index:46;right:60px;top:calc(var(--safe-t) + 106px);width:min(280px,calc(100% - 76px));max-height:calc(100% - 220px);overflow:auto;background:var(--card);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);padding:14px 16px}
+.layers h3{font-weight:800;font-size:14.5px;display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
 .layers label{display:flex;align-items:center;gap:10px;min-height:36px;font-size:13px;cursor:pointer}
 .layers input{width:17px;height:17px;accent-color:var(--accent)}
 .layers .sw{width:12px;height:12px;border-radius:3px;flex:none}
@@ -140,14 +133,14 @@ svg.i{width:19px;height:19px;flex:none;fill:currentColor;display:block}
 .app[data-screen=detail] .phead .back{display:grid}
 .app[data-screen=detail] .brand{display:none}
 .ptitle{flex:1;min-width:0;display:grid}
-.ptitle h1{font-weight:800;font-size:16.5px;letter-spacing:-.02em;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ptitle h1{font-weight:800;font-size:16px;letter-spacing:-.02em;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #live-badge{font-size:11px;color:var(--text3);font-weight:600}
-.mob-mapbtn{display:none;height:34px;padding:0 11px;border-radius:8px;background:var(--soft);border:1px solid var(--border);font-weight:700;font-size:12px;color:var(--text);flex:none}
+.mob-mapbtn{display:none;width:34px;height:34px;border-radius:9px;background:var(--elev);border:1px solid var(--border);place-items:center;color:var(--text);flex:none}
 .themebtn{width:34px;height:34px;border-radius:9px;background:var(--card);border:1px solid var(--border);display:grid;place-items:center;flex:none}
 .themebtn .sun,:root[data-theme=dark] .themebtn .moon{display:none}:root[data-theme=dark] .themebtn .sun{display:block}
-.hclock{display:grid;justify-items:center;align-content:center;height:34px;min-width:58px;padding:0 8px;border-radius:9px;background:#111418;color:var(--signal);border:1px solid #2b313a;text-align:center;flex:none}
-.hclock b{font-weight:800;font-size:13.5px;line-height:1.1;font-variant-numeric:tabular-nums}
-.hclock small{font-size:8px;line-height:1;color:#9aa3ae;font-weight:700;letter-spacing:.04em}
+.hclock{display:grid;justify-items:center;align-content:center;height:34px;min-width:54px;padding:0 8px;border-radius:9px;background:var(--elev);color:var(--text);border:1px solid var(--border);text-align:center;flex:none}
+.hclock b{font-weight:800;font-size:12.5px;line-height:1.1;font-variant-numeric:tabular-nums}
+.hclock small{font-size:8px;line-height:1;color:var(--text3);font-weight:700;letter-spacing:.04em}
 .pbody{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:14px;padding:12px var(--padx) 28px;scrollbar-width:thin}
 .pbody>*{flex:none}
 .views{display:flex;flex-direction:column;gap:14px}
@@ -168,27 +161,13 @@ svg.i{width:19px;height:19px;flex:none;fill:currentColor;display:block}
 .tabs button[aria-selected=true]{color:var(--text)}
 .tabs button[aria-selected=true] svg.i{background:var(--primary);color:var(--onp)}
 
-/* ── home ── */
-.hero{border-radius:12px;padding:16px;color:#fff;background:#111418;border:1px solid #262c34;display:grid;gap:10px}
-:root[data-theme=dark] .hero{background:#161b22;border-color:#30363d}
-.hi{font-weight:700;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:#9aa3ae}
-.count{display:flex;align-items:baseline;gap:12px}
-.count b{font-weight:800;font-size:42px;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
-.count span{font-weight:600;font-size:13px;line-height:1.35;color:#d0d7de}.count i{font-style:normal;color:var(--signal);font-weight:800}
-.hero-pills{display:flex;flex-wrap:wrap;gap:8px}
-.hpill{display:inline-flex;align-items:center;gap:7px;min-height:30px;padding:0 11px;border-radius:8px;background:#21262d;color:#e6edf3;border:1px solid #30363d;font-weight:700;font-size:11.5px}
-.hpill i{width:7px;height:7px;border-radius:50%;background:#6e7784}.hpill.on i{background:#3fb950}
-button.hpill{background:#ffffff;color:#111418;border-color:#ffffff}
-button.hpill:hover{opacity:.92}
-.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.tile{display:grid;align-content:start;gap:4px;padding:12px;border-radius:12px;min-height:90px;background:var(--card);border:1px solid var(--border);color:var(--text);transition:border-color .12s,background .12s}
-.tile:hover{border-color:var(--text3);background:var(--soft)}
-.tile:active{background:var(--elev)}
-.tile .tic{width:30px;height:30px;border-radius:8px;background:var(--elev);color:var(--text);display:grid;place-items:center;margin-bottom:2px}
-.tile .tic svg.i{width:16px;height:16px}
-.tile.t1 .tic{background:var(--ok-soft);color:var(--ok)}
-.tile.t2 .tic{background:rgba(26,115,232,.12);color:var(--info)}
-.tile b{font-weight:800;font-size:13.5px;line-height:1.25}.tile span{font-size:11.5px;color:var(--text2);line-height:1.3}
+/* ── clean compact home status bar (no AI dashboard hero/tile bloat) ── */
+.summary{display:grid;gap:10px;padding:12px;border-radius:12px;background:var(--card);border:1px solid var(--border)}
+.sum-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.sum-top b{font-weight:800;font-size:16px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.sum-top span{font-size:11.5px;font-weight:700;color:var(--text2)}
+.sum-top span.on{color:var(--ok)}
+.sum-acts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .sech{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:4px 0 -6px}
 .sech h2{font-weight:800;font-size:14.5px;letter-spacing:-.01em}
 .sech span{font-size:11.5px;color:var(--text3);font-weight:600;text-align:right}
@@ -267,9 +246,6 @@ button.row:active{background:var(--elev)}
 .dhead{display:flex;align-items:center;gap:12px}
 .dhead .lb{min-width:44px;height:44px;border-radius:10px;font-size:13.5px}
 .dhead .t{flex:1;min-width:0;display:grid}.dhead .t b{font-weight:800;font-size:18px;letter-spacing:-.02em;line-height:1.25}.dhead .t span{font-size:12px;color:var(--text2)}
-.showroom{position:relative;height:185px;border-radius:12px;overflow:hidden;background:#161b22;border:1px solid #2b313a}
-.show-canvas{display:block;width:100%;height:100%;touch-action:pan-y;cursor:grab}
-.showroom span{position:absolute;left:0;right:0;bottom:8px;text-align:center;pointer-events:none;color:#9aa3ae;font-size:11px;font-weight:600}
 .livebox{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;background:var(--elev);border:1px solid var(--border)}
 .livebox div{display:grid}.livebox b{font-weight:800;font-size:12.5px}.livebox span:not(.pulse){font-size:11.5px;color:var(--text2)}
 .livebox.on{background:var(--ok-soft);border-color:var(--ok);color:var(--ok)}
@@ -292,7 +268,6 @@ button.row:active{background:var(--elev)}
 .fact{display:grid;align-content:start;gap:2px;padding:9px 10px;border-radius:10px;background:var(--card);border:1px solid var(--border);min-width:0}
 .fact span{font-size:10.5px;font-weight:700;color:var(--text3)}.fact b{font-weight:800;font-size:13.5px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .fact.wide{grid-column:1/-1}.facts .fact.wide b{font-size:15.5px}
-.spdf{grid-template-columns:1fr 1fr}
 .tog{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text2)}.tog input{width:17px;height:17px;accent-color:var(--accent)}
 .stops{display:grid;padding:4px 0;border-radius:12px;background:var(--card);border:1px solid var(--border)}
 .stop{position:relative;display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 12px 6px 42px}
@@ -308,17 +283,6 @@ button.row:active{background:var(--elev)}
 .stop.dwell{background:var(--ok-soft)}.stop.dwell::after{background:var(--ok);border-color:var(--ok)}
 .orig{display:block;font-size:10px;font-weight:500;color:var(--text3);text-decoration:line-through}
 .stop.passing .nm,.stop .tm.pass{color:var(--text3);font-weight:500;font-size:12px}.stop.passing::after{width:6px;height:6px;left:18px;margin-top:-3px;border-width:0;background:var(--card)}
-
-/* ── speed chart (crisp SVG styling) ── */
-.spchart{margin:0;padding:10px 10px 8px;display:grid;gap:8px;border-radius:12px;background:var(--card);border:1px solid var(--border);color:var(--text2)}
-.spchart svg{width:100%;height:auto;display:block;overflow:visible}
-.spchart text{fill:var(--text3);font-size:9px;font-weight:700;font-family:var(--font)}
-.spchart .g{stroke:var(--border);stroke-width:.8;stroke-dasharray:2 3}
-.spchart .ar{fill:var(--c,var(--accent));fill-opacity:.16;stroke:none}
-.spchart .ln{fill:none;stroke:var(--c,var(--accent));stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.spchart .tk{stroke:var(--text3);stroke-width:1;opacity:.65}
-.spchart .cur{stroke:var(--signal);stroke-width:1.6;stroke-dasharray:3 2}
-.spchart figcaption{font-size:11px;line-height:1.4;color:var(--text3)}
 
 /* ── formation & fleet ── */
 .form{display:grid;gap:8px;min-width:0}
@@ -467,12 +431,13 @@ button.row:active{background:var(--elev)}
 /* ── phones: map-first with floating search, Google Maps GPS FAB, clean full panels ── */
 @media (max-width:759px){
   .app[data-panel=closed] .pane{display:none}
-  .app[data-panel=open] .mob-mapbtn{display:inline-flex;align-items:center}
+  .app[data-panel=open] .mob-mapbtn{display:grid}
+  .hclock{display:none}
   .ctrls .m-hide,.ctrls .czoom{display:none}
   .tpop{position:fixed!important;left:10px!important;right:10px!important;top:auto!important;bottom:calc(var(--nav) + 10px + var(--safe-b))!important;transform:none!important;max-width:none!important}
   .tpop .maplibregl-popup-tip{display:none}
   .tcard{width:100%;max-height:min(54vh,430px)}
-  .tcard .form,.jcard .jlines{display:none}
+  .tcard .form,.tcard .vnote,.jcard .jlines{display:none}
   .app[data-card] .pane{display:none}
   .sharebar,.simbar{z-index:38}
 }

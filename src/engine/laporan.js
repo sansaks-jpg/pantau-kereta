@@ -3,7 +3,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '';
 const IS_STATIC = process.env.NEXT_PUBLIC_STATIC_EXPORT === '1';
 
-export const KIND = { lancar: 'Lancar', padat: 'Padat', telat: 'Telat', gangguan: 'Gangguan' };
+export const KIND = { lancar: '😌 Lancar', padat: '🥵 Padat', telat: '🐢 Telat', gangguan: '🚧 Gangguan' };
 
 const R = { list: [], state: IS_STATIC ? 'static' : 'wait', draft: {}, onChange: () => {} };
 

@@ -1,13 +1,13 @@
 // The train types a user can pick. One definition shared by the chips, map, lists and boards.
 export const MODES = [
-  { k: 'krl', t: 'KRL', long: 'KRL Commuter Line', c: '#E30A16' },
-  { k: 'mrt', t: 'MRT', long: 'MRT Jakarta', c: '#CE0037' },
-  { k: 'lrt', t: 'LRT', long: 'LRT Jakarta & Jabodebek', c: '#F16227' },
-  { k: 'kjj', t: 'Jarak Jauh', long: 'Kereta Api Jarak Jauh (KAJJ)', c: '#6A2C91' },
-  { k: 'lokal', t: 'Lokal', long: 'KA lokal & commuter daerah', c: '#3B7A8C' },
-  { k: 'bandara', t: 'Bandara', long: 'KA Bandara & Skytrain', c: '#F2A900' },
-  { k: 'whoosh', t: 'Whoosh', long: 'Whoosh & KA Feeder', c: '#8C0023' },
-  { k: 'barang', t: 'Barang', long: 'KA barang (tanpa penumpang)', c: '#8B5A2B' },
+  { k: 'krl', t: 'KRL', long: 'KRL Commuter Line', c: '#D61F26' },
+  { k: 'mrt', t: 'MRT', long: 'MRT Jakarta', c: '#C41230' },
+  { k: 'lrt', t: 'LRT', long: 'LRT Jakarta & Jabodebek', c: '#E05A1E' },
+  { k: 'kjj', t: 'Jarak Jauh', long: 'Kereta Api Jarak Jauh (KAJJ)', c: '#1E4E8C' },
+  { k: 'lokal', t: 'Lokal', long: 'KA lokal & commuter daerah', c: '#2A7B6F' },
+  { k: 'bandara', t: 'Bandara', long: 'KA Bandara & Skytrain', c: '#C98A00' },
+  { k: 'whoosh', t: 'Whoosh', long: 'Whoosh & KA Feeder', c: '#9E1B32' },
+  { k: 'barang', t: 'Barang', long: 'KA barang (tanpa penumpang)', c: '#6E5034' },
 ];
 export const MODE_KEYS = MODES.map((m) => m.k);
 

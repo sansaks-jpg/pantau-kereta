@@ -5,19 +5,20 @@ Pantau perjalanan kereta Indonesia: KRL, MRT, LRT, KA Bandara, Whoosh, KA antark
 Turunan dari [podsni/sepur-live](https://github.com/podsni/sepur-live) (MIT, lihat `LICENSE.sepur-live`), dipindahkan ke Next.js dengan tampilan baru.
 
 ## Fitur utama
-- Pilih jenis kereta (KRL, MRT, LRT, Jarak Jauh, Lokal, Bandara, Whoosh, Barang) lewat tombol di atas peta; boleh lebih dari satu. "Semua" berarti semua kereta penumpang.
-- Tab **Kereta**: daftar kereta menurut nama untuk hari ini, lengkap dengan status tiap perjalanan.
-- **Lihat dari atas**: rangkaian digambar per gerbong (lokomotif, pembangkit, kereta makan, pantograf), beserta diagram susunannya. Susunan adalah formasi umum, bukan data unit yang sedang jalan.
+- **Filter multi-mode**: pilih jenis kereta (KRL, MRT, LRT, Jarak Jauh, Lokal, Bandara, Whoosh, Barang) lewat tombol di atas peta; boleh lebih dari satu.
+- **Tab Kereta & model 3D**: daftar kereta hari ini lengkap dengan status perjalanan, formasi gerbong dari atas (`art.js`), dan model kereta 3D prosedural (`models3d.js`).
+- **Kalibrasi posisi dari penumpang (persisten)**: penumpang cukup melapor posisi (via GPS atau pilih stasiun manual). Selisih keterlambatan langsung dikalibrasi dengan pembobotan waktu (half-life 25 menit + filter outlier MAD) dan bertahan hingga 3 jam walau GPS penumpang terputus.
+- **Pelacakan GPS biru kontinu**: titik lokasi pengguna di peta otomatis mengikuti pergerakan asli lewat `watchPosition` dengan interpolasi halus.
 
 ## Yang perlu diketahui
-- Posisi kereta **dihitung dari jadwal**, bukan GPS. Tidak ada sumber GPS terbuka.
+- Posisi dasar kereta **dihitung dari jadwal**, lalu dikalibrasi jika ada laporan posisi penumpang.
 - MRT akhir pekan dan Whoosh adalah perkiraan frekuensi.
 - KRL Jabodetabek ditarik dari API ShioriLabs; server memperbaruinya bila snapshot berumur lebih dari 24 jam (tabel `timetable_snapshots`).
 - MRT, LRT, antarkota, dan barang adalah salinan statis di `public/data`.
 - Laporan penumpang (tabel `reports`) tidak diverifikasi dan hanya tampil 6 jam.
 
 ## Menjalankan lokal
-1. Salin `.env.example` menjadi `.env` dan isi `DATABASE_URL` (opsional: tanpa PostgreSQL, aplikasi tetap berjalan memakai jadwal bawaan di `public/data/trips.json`, namun laporan penumpang dan penyimpanan snapshot KRL membutuhkan PostgreSQL).
+1. Salin `.env.example` menjadi `.env` dan isi `DATABASE_URL` (opsional: tanpa PostgreSQL, aplikasi tetap berjalan memakai jadwal bawaan dan kalibrasi lokal).
 2. Install dependensi dan jalankan dev server:
    ```bash
    npm install

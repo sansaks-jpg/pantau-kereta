@@ -24,6 +24,10 @@ export const SHELL = `<svg width="0" height="0" style="position:absolute" aria-h
 <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></symbol>
 <symbol id="i-walk" viewBox="0 0 24 24"><path d="M13.5 2a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM10 7.5l3-.5 2.2 3.3 3 1.2-.8 1.8-3.6-1.4-1-1.5-.8 3.6 2.5 2.5V22h-2v-4.5l-2.6-2.4L9 22H7l2.4-11-1.7.8V15h-2v-4.4z"/></symbol>
 <symbol id="i-station" viewBox="0 0 24 24"><path d="M4 21V8l8-5 8 5v13h-6v-6h-4v6z"/></symbol>
+<symbol id="i-live" viewBox="0 0 24 24"><path d="M12 9.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM7.05 7.05l1.42 1.42a5 5 0 0 0 0 7.06l-1.42 1.42a7 7 0 0 1 0-9.9zm9.9 0a7 7 0 0 1 0 9.9l-1.42-1.42a5 5 0 0 0 0-7.06zM4.22 4.22l1.42 1.42a9 9 0 0 0 0 12.72l-1.42 1.42a11 11 0 0 1 0-15.56zm15.56 0a11 11 0 0 1 0 15.56l-1.42-1.42a9 9 0 0 0 0-12.72z"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M12.3 2a10 10 0 1 0 9.7 12.6A8 8 0 0 1 12.3 2z"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><path d="M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm-1-6h2v4h-2zm0 18h2v4h-2zM1 11h4v2H1zm18 0h4v2h-4zM4.2 5.6l1.4-1.4 2.8 2.8L7 8.4zM15.6 17l1.4-1.4 2.8 2.8-1.4 1.4zM4.2 18.4L7 15.6 8.4 17l-2.8 2.8zM15.6 7l2.8-2.8 1.4 1.4L17 8.4z"/></symbol>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M12 3l10 8.5h-3V21h-5v-6h-4v6H5v-9.5H2z"/></symbol>
 </defs></svg>
 <div class="app" id="app" data-screen="peta" data-loading="">
   <div class="map" id="map" role="region" aria-label="Peta kereta"></div>
@@ -47,20 +51,25 @@ export const SHELL = `<svg width="0" height="0" style="position:absolute" aria-h
 
   <div class="modes" id="modes" role="group" aria-label="Pilih jenis kereta yang ditampilkan"></div>
 
+  <button type="button" class="ride" id="b-ride" data-act="ride"><span class="ride-dot"></span>Lagi di kereta?</button>
+  <div class="sharebar" id="sharebar" role="status" hidden></div>
+
   <nav class="tabs" role="tablist" aria-label="Menu utama">
-      <button type="button" role="tab" data-tab="peta" aria-selected="true"><svg class="i" aria-hidden="true"><use href="#i-pin"/></svg><span>Peta</span></button>
+      <button type="button" role="tab" data-tab="peta" aria-selected="true"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg><span>Beranda</span></button>
       <button type="button" role="tab" data-tab="jalur" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-train"/></svg><span>Kereta</span></button>
       <button type="button" role="tab" data-tab="stasiun" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-station"/></svg><span>Stasiun</span></button>
       <button type="button" role="tab" data-tab="rute" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-route"/></svg><span>Rute</span></button>
-      <button type="button" role="tab" data-tab="lapor" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-warn"/></svg><span>Laporan</span></button>
+      <button type="button" role="tab" data-tab="lapor" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-warn"/></svg><span>Info</span></button>
   </nav>
 
   <aside class="pane" id="pane" aria-label="Pantau Kereta">
     <div class="grab" id="grab"><i class="grabber" aria-hidden="true"></i></div>
     <header class="phead">
       <button type="button" class="back" data-act="back" aria-label="Kembali"><svg class="i"><use href="#i-back"/></svg></button>
+      <span class="brand" aria-hidden="true"><svg class="i"><use href="#i-train"/></svg></span>
       <div class="ptitle"><h1 id="ptitle">Pantau Kereta</h1><span id="live-badge">Menurut jadwal</span></div>
-      <button type="button" class="hclock" data-act="about" aria-label="Jam WIB, buka info tentang Pantau Kereta"><b id="hclock">--.--</b><small>WIB · info</small></button>
+      <button type="button" class="themebtn" id="b-theme" data-act="theme" aria-label="Ganti tema terang atau gelap"><svg class="i moon"><use href="#i-moon"/></svg><svg class="i sun"><use href="#i-sun"/></svg></button>
+      <button type="button" class="hclock" data-act="about" aria-label="Jam WIB, buka info tentang Pantau Kereta"><b id="hclock">--.--</b><small>WIB</small></button>
     </header>
     <div class="pbody" id="pbody">
       <form class="search" id="search" role="search" autocomplete="off">
@@ -74,12 +83,13 @@ export const SHELL = `<svg width="0" height="0" style="position:absolute" aria-h
       </div>
       <div class="views" id="view"></div>
     </div>
-    <footer class="pfoot"><button type="button" class="credit" data-act="about">Posisi dihitung dari jadwal, bukan GPS. Peta © kontributor OpenStreetMap. Bukan situs resmi operator.</button></footer>
+    <footer class="pfoot"><button type="button" class="credit" data-act="about">Posisi dari jadwal, dikoreksi GPS penumpang bila ada. Peta © kontributor OpenStreetMap. Bukan situs resmi operator.</button></footer>
   </aside>
 
   <div class="loading" id="loading" role="status">
     <div class="lcard">
-      <p class="lbrand">PANTAU KERETA</p>
+      <div class="ltrain" aria-hidden="true"><i></i><i></i><i></i></div>
+      <p class="lbrand">Pantau Kereta</p>
       <p class="lt" id="load-t">Memuat jadwal</p>
       <p class="ls" id="load-s">KRL, MRT, LRT, KA Bandara, Whoosh, dan KA jarak jauh di Jawa</p>
       <div class="ltrack"><i id="load-bar"></i></div>

@@ -242,6 +242,21 @@ async function handlePosition(pos) {
 
   s.progressM = Math.max(0, Math.min(MIN_FORWARD_M, Math.round(ds)));
 
+  // Once already verified on this moving train, if the train stops at a station, sync the station dwell into the schedule!
+  if (s.verified && m.stopIdx >= 0 && (ds < MIN_FORWARD_M || dtSec < 4)) {
+    if (ts - s.last >= 8000) {
+      s.last = ts;
+      const trip = engineRef?.day(s.date)?.byId.get(s.id);
+      const stName = trip ? engineRef.st.get(trip.sids[m.stopIdx])?.name || trip.sids[m.stopIdx] : 'stasiun';
+      const calibrated = saveLocalCalibration(s.date, s.id, m.delay, 0, true, liveOf(s.date, s.id)?.riders || 1);
+      s.status = 'ok';
+      s.delay = calibrated;
+      s.message = `Berhenti di ${stName} (${delayText(calibrated)}) · jadwal diperbarui`;
+      onChange(true);
+    }
+    return;
+  }
+
   if (ds < MIN_FORWARD_M || dtSec < 4) {
     s.status = 'wait';
     s.message = `Memverifikasi gerak kereta: ${s.progressM}/${MIN_FORWARD_M} m searah rel…`;
@@ -373,7 +388,7 @@ export function retractShare(id, date) {
  */
 export function attachLive(E, simulating) {
   engineRef = E;
-  const find = E.find.bind(E), running = E.running.bind(E);
+  const find = E.find.bind(E), running = E.running.bind(E), departures = E.departures.bind(E);
   E.find = (id, clock, date) => {
     const f = find(id, clock, date);
     if (!f || simulating()) return f;
@@ -394,5 +409,31 @@ export function attachLive(E, simulating) {
       if (s) rest.push({ trip: f.trip, s, t: f.t, live: f.live });
     }
     return rest;
+  };
+  E.departures = (sid, clock, limit = 40, horizon = 6 * 3600) => {
+    if (simulating() || !live.size) return departures(sid, clock, limit, horizon);
+    const out = [];
+    for (const { d, t } of E.windows(clock)) {
+      for (const [trip, i] of d.byStation.get(sid) || []) {
+        if (i === trip.sids.length - 1 || !E.shown(trip)) continue;
+        const l = liveOf(trip.date, trip.id);
+        const dl = l && l.confirmed ? l.delay : 0;
+        const dep = trip.dep[i] + dl;
+        const arr = trip.arr[i] + dl;
+        if (dep >= t - 30 && dep <= t + horizon) {
+          out.push({
+            trip,
+            i,
+            dep,
+            schedDep: trip.dep[i],
+            delay: dl,
+            atStation: t >= arr - 15 && t <= dep + 15,
+            wait: dep - t,
+          });
+        }
+      }
+    }
+    out.sort((a, b) => a.wait - b.wait);
+    return out.slice(0, limit);
   };
 }

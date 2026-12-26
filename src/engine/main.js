@@ -457,23 +457,23 @@ function prevStop(trip, s) {
 const womenCars = (l) => modeOf(l) === 'krl' && stockKey(l).startsWith('krl');
 function cardHtml(id, date, liveOnly = false) {
   const f = E.find(id, clock(), date); if (!f) return '<div id="tcard" class="tcard"><b>Kereta tidak ditemukan</b></div>';
-  const { trip, t } = f; const l = lineOf(trip.line), i = trainInfo(trip), s = E.state(trip, t);
+  const { trip, t } = f; const dl = f.live?.confirmed ? f.live.delay : 0; const l = lineOf(trip.line), i = trainInfo(trip), s = E.state(trip, t);
   const st = (k) => esc(stOf(trip.sids[k]).name);
   let now = '', nxt = '';
-  if (!s || t < trip.start) now = t < trip.start ? `Belum berangkat. Berangkat ${fmt(trip.start)} dari <b>${st(0)}</b>` : `Sudah tiba di <b>${st(trip.sids.length - 1)}</b> (${fmt(trip.end)})`;
+  if (!s || t < trip.start) now = t < trip.start ? `Belum berangkat. Berangkat ${fmt(trip.start + dl)} dari <b>${st(0)}</b>` : `Sudah tiba di <b>${st(trip.sids.length - 1)}</b> (${fmt(trip.end + dl)})`;
   else if (s.kind === 'dwell') {
-    now = s.next == null ? `Tiba di <b>${st(s.at)}</b>, stasiun terakhir` : `Berhenti di <b>${st(s.at)}</b>, berangkat ${fmt(trip.dep[s.at])}`;
-    if (s.next != null) { const k = E.nextStopIdx(trip, s.at + 1); nxt = `<div class="kv"><span>Berikutnya</span><b>${st(k)} ${fmt(trip.arr[k])} <em>(${mins(trip.arr[k] - t)})</em></b></div>`; }
+    now = s.next == null ? `Tiba di <b>${st(s.at)}</b>, stasiun terakhir` : `Berhenti di <b>${st(s.at)}</b> · berangkat ${fmt(trip.dep[s.at] + dl)}`;
+    if (s.next != null) { const k = E.nextStopIdx(trip, s.at + 1); nxt = `<div class="kv"><span>Berikutnya</span><b>${st(k)} ${fmt(trip.arr[k] + dl)} <em>(${mins(trip.arr[k] - t)})</em></b></div>`; }
   } else {
     const p = prevStop(trip, s), k = s.nextStop;
     now = p != null ? `Antara <b>${st(p)}</b> dan <b>${st(k)}</b>` : `Menuju <b>${st(k)}</b>`;
-    nxt = `<div class="kv"><span>Berikutnya</span><b>${st(k)} ${fmt(trip.arr[k])} <em>(${mins(trip.arr[k] - t)})</em></b></div>`;
+    nxt = `<div class="kv"><span>Berikutnya</span><b>${st(k)} ${fmt(trip.arr[k] + dl)} <em>(${mins(trip.arr[k] - t)})</em></b></div>`;
   }
   const pct = Math.round((s ? s.progress : t > trip.end ? 1 : 0) * 100);
   const vn = speedNow(trip, t);
   const live = `<div class="nowl">${now}</div>${nxt}
     <div class="prog"><i style="width:${pct}%"></i></div>
-    <div class="ends"><span>${fmt(trip.start)} ${st(0)}</span><span>${esc(vn.txt)}</span><span>${fmt(trip.end)} ${st(trip.sids.length - 1)}</span></div>`;
+    <div class="ends"><span>${fmt(trip.start + dl)} ${st(0)}</span><span>${esc(vn.txt)}</span><span>${fmt(trip.end + dl)} ${st(trip.sids.length - 1)}</span></div>`;
   if (liveOnly) return liveBadge(trip) + live;
   return `<div id="tcard" class="tcard" style="--c:${esc(l.color)}" role="dialog" aria-label="${esc(i.name)}">
     <div class="th">${lb(l)}<div class="tt2"><b>${esc(i.name)}</b><span>${esc(i.num)} ke ${esc(trip.head)}</span></div><button type="button" class="x" data-act="card-close" aria-label="Tutup"><svg class="i"><use href="#i-x"/></svg></button></div>
@@ -743,6 +743,10 @@ function homeView() {
 }
 
 /* ---------- verified anti-trolling schedule calibration ---------- */
+function liveDelay(t) {
+  const l = !S.at && liveOf(t.date, t.id);
+  return l && l.confirmed ? l.delay : 0;
+}
 function liveTag(t) {
   const l = !S.at && liveOf(t.date, t.id);
   return l && l.confirmed ? `<em class="livetag${l.delay >= 120 ? ' late' : ''}">● ${esc(delayText(l.delay))}</em> ` : '';
@@ -848,23 +852,28 @@ function recentRow(r) {
   return '';
 }
 function trainRow(t, s) {
-  const l = lineOf(t.line);
+  const l = lineOf(t.line), dl = liveDelay(t);
   const nx = s.kind === 'dwell' ? s.at : s.nextStop ?? s.next;
-  const where = s.kind === 'dwell' ? `di ${stOf(t.sids[s.at]).name}` : `menuju ${stOf(t.sids[nx]).name}`;
-  const tm = s.kind === 'dwell' ? t.dep[nx] : t.arr[nx];
-  return `<button type="button" class="row dep" style="--line:${esc(l.color)}" data-open="train:${esc(t.id)}:${t.date}"><span class="when"><b>${fmt(tm)}</b><span>${s.kind === 'dwell' ? 'berangkat' : 'tiba'}</span></span>${lb(l)}<span class="main"><b>${esc(t.head)}</b><span>${liveTag(t)}${isFr(l) ? FRTAG + ' · ' : ''}${esc(where)} · ${esc(trainInfo(t).num)}</span></span></button>`;
+  const where = s.kind === 'dwell' ? `berhenti di ${stOf(t.sids[s.at]).name}` : `menuju ${stOf(t.sids[nx]).name}`;
+  const tm = (s.kind === 'dwell' ? t.dep[nx] : t.arr[nx]) + dl;
+  return `<button type="button" class="row dep" style="--line:${esc(l.color)}" data-open="train:${esc(t.id)}:${t.date}"><span class="when"><b>${fmt(tm)}</b><span class="${s.kind === 'dwell' ? 'soon' : ''}">${s.kind === 'dwell' ? 'berhenti' : 'tiba'}</span></span>${lb(l)}<span class="main"><b>${esc(t.head)}</b><span>${liveTag(t)}${isFr(l) ? FRTAG + ' · ' : ''}${esc(where)} · ${esc(trainInfo(t).num)}</span></span></button>`;
 }
 function depRow(d) {
   const t = d.trip, l = lineOf(t.line);
-  return `<button type="button" class="row dep" style="--line:${esc(l.color)}" data-open="train:${esc(t.id)}:${t.date}"><span class="when"><b>${fmt(d.dep)}</b><span class="${d.wait < 300 ? 'soon' : ''}">${mins(d.wait)}</span></span>${lb(l)}<span class="main"><b>${esc(t.head)}</b><span>${liveTag(t)}${isFr(l) ? FRTAG + ' · ' : ''}${esc(trainInfo(t).short)} · ${esc(trainInfo(t).num)}</span></span></button>`;
+  const shifted = Math.abs(d.delay || 0) >= 60;
+  const subWait = d.atStation ? '<span class="soon">Berhenti</span>' : `<span class="${d.wait < 300 ? 'soon' : ''}">${mins(d.wait)}</span>`;
+  return `<button type="button" class="row dep" style="--line:${esc(l.color)}" data-open="train:${esc(t.id)}:${t.date}"><span class="when"><b>${fmt(d.dep)}</b>${shifted ? `<s class="orig">${fmt(d.schedDep)}</s>` : ''}${subWait}</span>${lb(l)}<span class="main"><b>${esc(t.head)}</b><span>${liveTag(t)}${isFr(l) ? FRTAG + ' · ' : ''}${esc(trainInfo(t).short)} · ${esc(trainInfo(t).num)}</span></span></button>`;
 }
 const tag = (l) => (l.sched === 'frequency' ? '<span class="badge est">Perkiraan</span>' : l.freqDays ? '<span class="badge real">Jadwal hari kerja</span><span class="badge est">Akhir pekan perkiraan</span>' : '<span class="badge real">Jadwal resmi</span>');
 
 /** Today's trips of one line, plus overnight trains that left yesterday and are still running. */
 function todayTrips(id) {
   const c = clock();
-  const item = (trip, now) => ({ trip, st: now > trip.end ? 'done' : now >= trip.start ? 'run' : 'wait', now });
-  const prev = E.day(addDays(c.date, -1)).trips.filter((t) => t.line === id && t.end >= c.sec + 86400).map((t) => item(t, c.sec + 86400));
+  const item = (trip, now) => {
+    const vnow = now - liveDelay(trip);
+    return { trip, st: vnow > trip.end ? 'done' : vnow >= trip.start ? 'run' : 'wait', now: vnow };
+  };
+  const prev = E.day(addDays(c.date, -1)).trips.filter((t) => t.line === id && t.end + liveDelay(t) >= c.sec + 86400).map((t) => item(t, c.sec + 86400));
   return prev.concat(E.day(c.date).trips.filter((t) => t.line === id).map((t) => item(t, c.sec)));
 }
 const ST_LABEL = { run: 'Jalan', wait: 'Nanti', done: 'Tiba' };
@@ -1021,7 +1030,7 @@ function stationFull(s) {
     if (!rs.length) continue; any = true;
     const byLine = [...new Set(rs.map((r) => r.trip.line))].map(lineOf);
     h += `<div class="sech"><h2>${head.startsWith('Tiba') ? esc(head) : 'ke ' + esc(head)}</h2><span>${rs.length} · ${byLine.map((l) => esc(l.short)).slice(0, 4).join(' ')}</span></div>`;
-    h += `<div class="times">${rs.map((r) => { const l = lineOf(r.trip.line); const tm = r.terminates ? r.arr : r.dep; const past = nowSec >= 0 && tm < nowSec; return `<button type="button" class="tbtn${past ? ' past' : ''}${r.trip.est ? ' e' : ''}${isFr(l) ? ' f' : ''}" data-open="train:${esc(r.trip.id)}:${r.trip.date}" style="--c:${esc(l.color)}" title="${esc(trainName(r.trip))}${isFr(l) ? ' · KA barang' : ''}"><b>${fmt(tm)}</b><span>${esc(r.trip.est ? '~' : shortId(r.trip.id))}</span></button>`; }).join('')}</div>`;
+    h += `<div class="times">${rs.map((r) => { const l = lineOf(r.trip.line); const dl = liveDelay(r.trip); const tm = (r.terminates ? r.arr : r.dep) + dl; const past = nowSec >= 0 && tm < nowSec; return `<button type="button" class="tbtn${past ? ' past' : ''}${r.trip.est ? ' e' : ''}${isFr(l) ? ' f' : ''}${dl ? ' live' : ''}" data-open="train:${esc(r.trip.id)}:${r.trip.date}" style="--c:${esc(l.color)}" title="${esc(trainName(r.trip))}${dl ? ' · ' + delayText(dl) : ''}${isFr(l) ? ' · KA barang' : ''}"><b>${fmt(tm)}</b><span>${esc(r.trip.est ? '~' : shortId(r.trip.id))}</span></button>`; }).join('')}</div>`;
   }
   if (!any) h += `<div class="empty"><b>Tidak ada kereta berhenti</b>Coba tanggal atau jalur lain.</div>`;
   h += `<span class="credit">Waktu berangkat (stasiun akhir: waktu tiba). Di bawah waktu: nomor kereta. ~ = perkiraan.${modeOn(S.modes, 'barang') && E.fr ? ' Kotak bergaris miring = KA barang (tidak mengangkut penumpang; sembunyikan lewat tombol Barang).' : ''} Nomor peron belum tersedia di data terbuka.</span>`;
@@ -1030,12 +1039,12 @@ function stationFull(s) {
 
 function trainStatus(id, date) {
   const f = E.find(id, clock(), date); if (!f) return '';
-  const { trip, t } = f; const s = E.state(trip, t);
-  if (!s) return t < trip.start ? `Berangkat ${fmt(trip.start)} dari ${esc(stOf(trip.sids[0]).name)}, ${mins(trip.start - t)} lagi` : `Perjalanan menurut jadwal sudah selesai (${fmt(trip.end)})`;
-  if (t < trip.start) return `Siap berangkat dari ${esc(stOf(trip.sids[0]).name)} ${fmt(trip.start)}`;
-  if (s.kind === 'dwell') return s.next == null ? `Tiba di ${esc(stOf(trip.sids[s.at]).name)}, stasiun terakhir` : `Berhenti di ${esc(stOf(trip.sids[s.at]).name)}, berangkat ${fmt(trip.dep[s.at])}`;
+  const { trip, t } = f; const dl = f.live?.confirmed ? f.live.delay : 0; const s = E.state(trip, t);
+  if (!s) return t < trip.start ? `Berangkat ${fmt(trip.start + dl)} dari ${esc(stOf(trip.sids[0]).name)}, ${mins(trip.start - t)} lagi` : `Perjalanan selesai (${fmt(trip.end + dl)})`;
+  if (t < trip.start) return `Siap berangkat dari ${esc(stOf(trip.sids[0]).name)} ${fmt(trip.start + dl)}`;
+  if (s.kind === 'dwell') return s.next == null ? `Tiba di ${esc(stOf(trip.sids[s.at]).name)}, stasiun terakhir` : `Berhenti di ${esc(stOf(trip.sids[s.at]).name)} · berangkat ${fmt(trip.dep[s.at] + dl)} (${mins(trip.dep[s.at] - t)})`;
   const k = s.nextStop;
-  return `Menuju ${esc(stOf(trip.sids[k]).name)}, prediksi tiba ${fmt(trip.arr[k])} (${mins(trip.arr[k] - t)})`;
+  return `Menuju ${esc(stOf(trip.sids[k]).name)}, prediksi tiba ${fmt(trip.arr[k] + dl)} (${mins(trip.arr[k] - t)})`;
 }
 function legMax(trip, i, l) {
   const sp = E.speedProfile(trip); let k = i - 1, v = 0;
@@ -1069,7 +1078,9 @@ function trainDetail(id) {
   let h = `<div class="dhead">${lb(l)}<div class="t"><b>${esc(info.name)}</b><span>${esc(info.num)} · ${esc(info.type)}</span></div></div>`;
   h += `<div class="showroom" id="showroom" data-k="${stockKey(l)}"><span>Geser untuk memutar · ${esc(STOCK[stockKey(l)].model)}</span></div>`;
   h += `<div id="livebox">${liveBadge(trip)}</div>${shareButton(trip)}`;
-  h += `<div class="card white"><b id="train-status">${trainStatus(id, S.detail.date)}</b><div class="prog" style="--c:${esc(l.color)}"><i id="train-prog" style="width:${Math.round((s ? s.progress : t > trip.end ? 1 : 0) * 100)}%"></i></div><span class="credit">${trip.est ? '<span class="badge est">Perkiraan</span>' : '<span class="badge real">Jadwal resmi</span>'} ${dateNice(trip.date)} · ${dayLabel(trip.date)} · ${fmt(trip.start)}–${fmt(trip.end)} (${dur(trip.end - trip.start)})</span></div>`;
+  const dl = f.live?.confirmed ? f.live.delay : 0;
+  const shifted = Math.abs(dl) >= 60;
+  h += `<div class="card white"><b id="train-status">${trainStatus(id, S.detail.date)}</b><div class="prog" style="--c:${esc(l.color)}"><i id="train-prog" style="width:${Math.round((s ? s.progress : t > trip.end ? 1 : 0) * 100)}%"></i></div><span class="credit">${f.live?.confirmed ? `<span class="badge real">Disesuaikan GPS · ${esc(delayText(dl))}</span>` : trip.est ? '<span class="badge est">Perkiraan</span>' : '<span class="badge real">Jadwal resmi</span>'} ${dateNice(trip.date)} · ${dayLabel(trip.date)} · ${fmt(trip.start + dl)}–${fmt(trip.end + dl)} (${dur(trip.end - trip.start)})</span></div>`;
   h += `<div class="acts grid"><button type="button" class="btn small primary" data-act="top-view"><svg class="i"><use href="#i-train"/></svg>Lihat 3D di peta</button><button type="button" class="btn small" data-act="follow"><svg class="i"><use href="#i-follow"/></svg>${S.follow ? 'Mengikuti' : 'Ikuti di peta'}</button><button type="button" class="btn small" data-act="sim-train"><svg class="i"><use href="#i-play"/></svg>Putar cepat</button><button type="button" class="btn small" data-act="share"><svg class="i"><use href="#i-share"/></svg>Bagikan</button></div>`;
   h += `<div class="sech"><h2>Susunan rangkaian</h2></div>${formationHtml(stockKey(l), { women: womenCars(l) })}`;
   const stops = trip.sids.map((sid, i) => ({ sid, i })).filter(({ i }) => S.showPass || trip.flags[i] & 1);
@@ -1077,8 +1088,9 @@ function trainDetail(id) {
   if (hasPass) h += `<label class="tog"><input type="checkbox" data-act="pass" ${S.showPass ? 'checked' : ''}> Tampilkan stasiun yang dilewati</label>`;
   h += `<div class="stops" id="train-stops" style="--c:${esc(l.color)}">${stops.map(({ sid, i }) => {
     const stop = trip.flags[i] & 1, est = trip.flags[i] & 2;
-    const a = trip.arr[i], d = trip.dep[i], first = i === 0, last = i === trip.sids.length - 1;
-    const tm = !stop ? `<span class="tm pass">${est ? '~' : ''}${fmt(d)}</span>` : first ? `<span class="tm">${fmt(d)}<small>berangkat</small></span>` : last ? `<span class="tm">${est ? '~' : ''}${fmt(a)}<small>tiba</small></span>` : `<span class="tm">${fmt(a)}${d - a >= 60 ? `<small>berangkat ${fmt(d)}</small>` : ''}</span>`;
+    const a = trip.arr[i] + dl, d = trip.dep[i] + dl, first = i === 0, last = i === trip.sids.length - 1;
+    const orig = (v) => (shifted ? `<s class="orig">${fmt(v)}</s>` : '');
+    const tm = !stop ? `<span class="tm pass">${est ? '~' : ''}${fmt(d)}</span>` : first ? `<span class="tm">${fmt(d)}${orig(trip.dep[i])}<small>berangkat</small></span>` : last ? `<span class="tm">${est ? '~' : ''}${fmt(a)}${orig(trip.arr[i])}<small>tiba</small></span>` : `<span class="tm">${fmt(a)}${orig(trip.arr[i])}${d - a >= 60 ? `<small>berangkat ${fmt(d)}</small>` : ''}</span>`;
     const vl = i > 0 && stop ? legMax(trip, i, l) : '';
     return `<button type="button" class="stop${stop ? '' : ' passing'}" data-i="${i}" data-open="station:${esc(sid)}"><span class="nm">${esc(stOf(sid).name)}<small class="eta"></small>${vl ? `<small class="vleg">maks. ≈ ${vl} km/j dari stasiun sebelumnya</small>` : ''}</span>${tm}</button>`;
   }).join('')}</div>`;
@@ -1094,18 +1106,25 @@ function trainDetail(id) {
 function updateEta() {
   const box = $('#train-stops'); if (!box) return;
   const f = E.find(S.detail.id, clock(), S.detail.date); if (!f) return;
-  const { trip, t } = f; const s = E.state(trip, t);
-  const cur = s && t >= trip.start ? (s.kind === 'dwell' ? s.at : s.next) : t < trip.start ? 0 : trip.sids.length;
+  const { trip, t } = f; const dl = f.live?.confirmed ? f.live.delay : 0; const s = E.state(trip, t);
+  const isDwell = !!s && s.kind === 'dwell';
+  const cur = s && t >= trip.start ? (isDwell ? s.at : (S.showPass ? s.next : (s.nextStop ?? s.next))) : t < trip.start ? 0 : trip.sids.length;
   const sn = $('#spd-now'); if (sn) sn.textContent = speedNow(trip, t).txt;
   const sc = $('#spd-cur'); if (sc) { const sp = E.speedProfile(trip), T0 = sp.pts[0][0], T1 = sp.pts.at(-1)[0] || T0 + 1; const x = t >= T0 && t <= T1 ? (30 + ((t - T0) / (T1 - T0)) * 286).toFixed(1) : -10; sc.setAttribute('x1', x); sc.setAttribute('x2', x); }
   const pg = $('#train-prog'); if (pg) pg.style.width = Math.round((s ? s.progress : t > trip.end ? 1 : 0) * 100) + '%';
   for (const el of box.children) {
     const i = +el.dataset.i;
+    const atNow = isDwell && i === s.at;
     el.classList.toggle('past', i < cur);
     el.classList.toggle('cur', !!s && t >= trip.start && i === cur);
+    el.classList.toggle('dwell', atNow);
     const tm = i === 0 ? trip.dep[0] : trip.arr[i];
     const eta = el.querySelector('.eta');
-    eta.textContent = i >= cur && tm >= t ? (i === 0 ? `berangkat dalam ${mins(tm - t)}` : trip.flags[i] & 1 ? `tiba dalam ${mins(tm - t)}` : `lewat dalam ${mins(tm - t)}`) : '';
+    if (atNow) {
+      eta.textContent = s.next == null ? 'Tiba di stasiun terakhir' : `Berhenti di sini · berangkat ${fmt(trip.dep[i] + dl)} (${mins(trip.dep[i] - t)})`;
+    } else {
+      eta.textContent = i >= cur && tm >= t ? (i === 0 ? `berangkat dalam ${mins(tm - t)}` : trip.flags[i] & 1 ? `tiba dalam ${mins(tm - t)}` : `lewat dalam ${mins(tm - t)}`) : '';
+    }
   }
 }
 

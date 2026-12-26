@@ -2,14 +2,16 @@ import { createHash } from "node:crypto";
 import { and, count, eq, gt, lt, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { livePings } from "@/db/schema";
-import { matchFix, matchStation } from "@/lib/livematch.mjs";
+import { verifyMotionFix } from "@/lib/livematch.mjs";
 import { currentTimetable } from "@/lib/timetable";
 
 export const dynamic = "force-dynamic";
 
 // Persistent schedule calibration: stays active up to 3 hours even after a rider's GPS disconnects.
 const CALIBRATION_TTL = 3 * 3600e3;
-const HALF_LIFE_SEC = 25 * 60; // newer reports get higher weight via exponential decay
+const HALF_LIFE_SEC = 25 * 60; // newer reports carry more weight
+const MIN_QUORUM_RIDERS = 2; // require >= 2 independent devices/networks before moving a train globally
+const MAX_ACCURACY_M = 80;
 const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 32);
 
 const median = (a: number[]) => {
@@ -20,9 +22,8 @@ const median = (a: number[]) => {
 
 /**
  * Outlier-resistant recency-weighted delay estimator.
- * - Filters extreme outlier reports via MAD when >= 3 reports exist.
- * - Applies exponential time decay (25 min half-life) so newer reports steer the offset
- *   while older reports keep the train calibrated even when GPS drops.
+ * - Filters outliers via MAD when >= 3 reports exist.
+ * - Applies exponential time decay (25 min half-life) so newer reports smoothly adjust the offset.
  */
 function aggregateDelay(rows: { delaySec: number; updatedAt: Date }[], nowMs: number): number {
   if (rows.length === 1) return rows[0].delaySec;
@@ -44,7 +45,7 @@ function aggregateDelay(rows: { delaySec: number; updatedAt: Date }[], nowMs: nu
   return Math.round(vSum / wSum);
 }
 
-/** Trains with calibrated schedule offsets from passenger position reports. */
+/** Trains with verified passenger calibration reports. Global shift requires >= 2 independent riders. */
 export async function GET() {
   if (!db) return Response.json({ trains: [] });
   try {
@@ -57,11 +58,14 @@ export async function GET() {
     }
     const trains = [...groups.values()].map((g) => {
       const newest = g.reduce((a, b) => (a.updatedAt > b.updatedAt ? a : b));
+      const uniqueIps = new Set(g.map((r) => r.ipHash)).size;
+      const confirmed = g.length >= MIN_QUORUM_RIDERS && uniqueIps >= MIN_QUORUM_RIDERS;
       return {
         id: newest.tripId,
         date: newest.serviceDate,
         delay: aggregateDelay(g, nowMs),
         riders: g.length,
+        confirmed,
         speed: newest.speed,
         age: Math.max(0, Math.round((nowMs - newest.updatedAt.getTime()) / 1000)),
       };
@@ -73,6 +77,17 @@ export async function GET() {
   }
 }
 
+function validSample(s: unknown): s is { lat: number; lng: number; accuracy: number; ts: number } {
+  if (!s || typeof s !== "object") return false;
+  const o = s as Record<string, unknown>;
+  return (
+    typeof o.lat === "number" && Number.isFinite(o.lat) &&
+    typeof o.lng === "number" && Number.isFinite(o.lng) &&
+    typeof o.accuracy === "number" && o.accuracy > 0 && o.accuracy <= MAX_ACCURACY_M &&
+    typeof o.ts === "number" && Number.isFinite(o.ts)
+  );
+}
+
 export async function POST(req: Request) {
   if (!db) return Response.json({ error: "Database belum dikonfigurasi." }, { status: 503 });
   let b: Record<string, unknown>;
@@ -81,52 +96,50 @@ export async function POST(req: Request) {
   } catch {
     return Response.json({ error: "Format tidak dikenali." }, { status: 400 });
   }
-  const { tripId, date, lat, lng, accuracy, speed, device, stationId } = b ?? {};
+  const { tripId, date, prev, curr, device } = b ?? {};
   if (
     typeof tripId !== "string" || tripId.length > 60 ||
     typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) ||
-    typeof device !== "string" || device.length < 8 || device.length > 64
+    typeof device !== "string" || device.length < 8 || device.length > 64 ||
+    !validSample(prev) || !validSample(curr)
   ) {
-    return Response.json({ error: "Data laporan tidak lengkap." }, { status: 400 });
-  }
-  const isManual = typeof stationId === "string" && stationId.length > 0 && stationId.length <= 32;
-  if (!isManual) {
-    if (typeof lat !== "number" || typeof lng !== "number" || !Number.isFinite(lat) || !Number.isFinite(lng)) {
-      return Response.json({ error: "Data lokasi tidak lengkap." }, { status: 400 });
-    }
-    if (typeof accuracy !== "number" || !(accuracy <= 500)) {
-      return Response.json({ error: "Akurasi GPS terlalu rendah (>500 m). Coba dekat jendela atau pilih stasiun manual." }, { status: 422 });
-    }
+    return Response.json({ error: "Verifikasi membutuhkan 2 sampel GPS akurat (≤ 80 m)." }, { status: 400 });
   }
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local";
   const id = hash(device);
   const ipHash = hash(`ip:${ip}`);
   try {
     const tt = await currentTimetable();
-    const m = isManual
-      ? await matchStation(tt, { tripId, date, stationId: stationId as string })
-      : await matchFix(tt, { tripId, date, lat: lat as number, lng: lng as number });
+    const m = await verifyMotionFix(tt, { tripId, date, prev, curr });
     if (m.error !== undefined) {
       return Response.json({ error: m.error }, { status: 422 });
     }
     const nowMs = Date.now();
-    // one network cannot flood fake crowd consensus
+    // Prevent same network from forging quorum
     const [{ n }] = await db
       .select({ n: count() })
       .from(livePings)
       .where(and(eq(livePings.ipHash, ipHash), ne(livePings.device, id), gt(livePings.updatedAt, new Date(nowMs - CALIBRATION_TTL))));
-    if (n >= 8) return Response.json({ error: "Terlalu banyak perangkat dari jaringan ini." }, { status: 429 });
+    if (n >= 4) return Response.json({ error: "Terlalu banyak perangkat dari jaringan ini." }, { status: 429 });
+
     const row = {
       tripId,
       serviceDate: date,
       ipHash,
       delaySec: m.delay,
-      speed: typeof speed === "number" && speed >= 0 && speed < 110 ? speed : null,
+      speed: m.speedMs,
       updatedAt: new Date(nowMs),
     };
     await db.insert(livePings).values({ device: id, ...row }).onConflictDoUpdate({ target: livePings.device, set: row });
     await db.delete(livePings).where(lt(livePings.updatedAt, new Date(nowMs - CALIBRATION_TTL)));
-    return Response.json({ delay: m.delay });
+
+    // Check whether this train now has quorum (>= 2 independent riders)
+    const peers = await db
+      .select({ ipHash: livePings.ipHash })
+      .from(livePings)
+      .where(and(eq(livePings.tripId, tripId), eq(livePings.serviceDate, date), gt(livePings.updatedAt, new Date(nowMs - CALIBRATION_TTL))));
+    const confirmed = peers.length >= MIN_QUORUM_RIDERS && new Set(peers.map((p) => p.ipHash)).size >= MIN_QUORUM_RIDERS;
+    return Response.json({ delay: m.delay, riders: peers.length, confirmed });
   } catch (e) {
     console.error(e);
     return Response.json({ error: "Laporan posisi belum bisa disimpan." }, { status: 503 });

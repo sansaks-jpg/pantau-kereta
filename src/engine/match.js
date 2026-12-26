@@ -20,14 +20,17 @@ function project(pl, p) {
 
 /**
  * Best match of fix `p` ([lng, lat]) on a trip at service-day time `t`.
- * Returns { dist: metres from the track, delay: seconds (+ = late) } or null.
+ * Returns { dist: metres from the track, delay: seconds (+ = late), s: cumulative metres along trip } or null.
  */
 export function matchTrip(E, trip, t, p) {
   const V = E.vtimes(trip), n = trip.sids.length;
   let best = null;
+  let cumBefore = 0;
   for (let i = 0; i < n - 1; i++) {
     const pl = E.seg(trip.sids[i], trip.sids[i + 1]);
     const q = project(pl, p);
+    const totalS = cumBefore + q.s;
+    cumBefore += pl.len;
     if (q.dist > 1500) continue;
     let at;
     // standing at a station: any time between arrival and departure is "on time"
@@ -43,7 +46,7 @@ export function matchTrip(E, trip, t, p) {
     const delay = t - at;
     // where legs overlap (loops, branches) prefer the one that implies the smaller delay
     const score = q.dist + Math.abs(delay) * 0.05;
-    if (!best || score < best.score) best = { dist: q.dist, delay, score };
+    if (!best || score < best.score) best = { dist: q.dist, delay, s: totalS, score };
   }
   return best;
 }

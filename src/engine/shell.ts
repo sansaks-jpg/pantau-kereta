@@ -35,8 +35,8 @@ export const SHELL = `<svg width="0" height="0" style="position:absolute" aria-h
   <div class="ctrls" id="ctrls">
     <div class="ccard">
       <button type="button" class="c3d" id="b-3d" aria-pressed="false" aria-label="Tampilan 3D">3D</button>
-      <button type="button" id="b-ug" aria-pressed="false" aria-label="Tampilan bawah tanah" title="Bawah tanah"><svg class="i"><use href="#i-ug"/></svg></button>
-      <button type="button" id="b-jpl" aria-pressed="false" aria-label="Tampilkan atau sembunyikan perlintasan sebidang (JPL)" title="Perlintasan sebidang (JPL)"><svg class="i"><use href="#i-jpl"/></svg></button>
+      <button type="button" class="m-hide" id="b-ug" aria-pressed="false" aria-label="Tampilan bawah tanah" title="Bawah tanah"><svg class="i"><use href="#i-ug"/></svg></button>
+      <button type="button" class="m-hide" id="b-jpl" aria-pressed="false" aria-label="Tampilkan atau sembunyikan perlintasan sebidang (JPL)" title="Perlintasan sebidang (JPL)"><svg class="i"><use href="#i-jpl"/></svg></button>
       <button type="button" id="b-layers" aria-pressed="false" aria-label="Pilih yang tampil di peta" title="Pilih yang tampil di peta"><svg class="i"><use href="#i-layers"/></svg></button>
       <button type="button" id="b-locate" aria-label="Lokasiku dan stasiun terdekat"><svg class="i"><use href="#i-locate"/></svg></button>
     </div>
@@ -51,11 +51,10 @@ export const SHELL = `<svg width="0" height="0" style="position:absolute" aria-h
 
   <div class="modes" id="modes" role="group" aria-label="Pilih jenis kereta yang ditampilkan"></div>
 
-  <button type="button" class="ride" id="b-ride" data-act="ride"><span class="ride-dot"></span>Lagi di kereta?</button>
   <div class="sharebar" id="sharebar" role="status" hidden></div>
 
   <nav class="tabs" role="tablist" aria-label="Menu utama">
-      <button type="button" role="tab" data-tab="peta" aria-selected="true"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg><span>Beranda</span></button>
+      <button type="button" role="tab" data-tab="peta" aria-selected="true"><svg class="i" aria-hidden="true"><use href="#i-pin"/></svg><span>Peta</span></button>
       <button type="button" role="tab" data-tab="jalur" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-train"/></svg><span>Kereta</span></button>
       <button type="button" role="tab" data-tab="stasiun" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-station"/></svg><span>Stasiun</span></button>
       <button type="button" role="tab" data-tab="rute" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-route"/></svg><span>Rute</span></button>
@@ -63,7 +62,6 @@ export const SHELL = `<svg width="0" height="0" style="position:absolute" aria-h
   </nav>
 
   <aside class="pane" id="pane" aria-label="Pantau Kereta">
-    <div class="grab" id="grab"><i class="grabber" aria-hidden="true"></i></div>
     <header class="phead">
       <button type="button" class="back" data-act="back" aria-label="Kembali"><svg class="i"><use href="#i-back"/></svg></button>
       <span class="brand" aria-hidden="true"><svg class="i"><use href="#i-train"/></svg></span>

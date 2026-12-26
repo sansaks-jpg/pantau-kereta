@@ -7,7 +7,7 @@ Turunan dari [podsni/sepur-live](https://github.com/podsni/sepur-live) (MIT, lih
 ## Fitur utama
 - **Filter multi-mode**: pilih jenis kereta (KRL, MRT, LRT, Jarak Jauh, Lokal, Bandara, Whoosh, Barang) lewat tombol di atas peta; boleh lebih dari satu.
 - **Tab Kereta & model 3D**: daftar kereta hari ini lengkap dengan status perjalanan, formasi gerbong dari atas (`art.js`), dan model kereta 3D prosedural (`models3d.js`).
-- **Kalibrasi posisi dari penumpang (persisten)**: penumpang cukup melapor posisi (via GPS atau pilih stasiun manual). Selisih keterlambatan langsung dikalibrasi dengan pembobotan waktu (half-life 25 menit + filter outlier MAD) dan bertahan hingga 3 jam walau GPS penumpang terputus.
+- **Kalibrasi posisi anti-iseng (persisten)**: laporan posisi tidak pernah menggeser kereta dalam 1 klik. Sistem memverifikasi 2 sampel GPS berakurasi ≤ 80 m di koridor rel (≤ 120 m) yang membuktikan gerak maju ≥ 80 m searah rute pada kecepatan kereta (12–360 km/jam), lalu membutuhkan kuorum ≥ 2 penumpang independen untuk menggeser posisi global. Kalibrasi terverifikasi bertahan hingga 3 jam walau GPS terputus.
 - **Pelacakan GPS biru kontinu**: titik lokasi pengguna di peta otomatis mengikuti pergerakan asli lewat `watchPosition` dengan interpolasi halus.
 
 ## Yang perlu diketahui

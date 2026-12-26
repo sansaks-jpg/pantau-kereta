@@ -5,7 +5,7 @@ import FLEET from '../../public/data/fleet.json';
 import { STOCK, stockKey, LEGEND_FREIGHT, spriteCanvas, carFeatures, LIVERIES, carImages, formationHtml, formationSummary } from './stock.js';
 import { PXM } from './art.js';
 import { createTrainLayer, showroom } from './models3d.js';
-import { LIVE_ENABLED, initLive, attachLive, liveOf, liveList, sharing, startShare, stopShare, nudgeShare, retractShare, checkInStation, delayText, ageText } from './live.js';
+import { LIVE_ENABLED, initLive, attachLive, liveOf, liveList, sharing, startShare, stopShare, retractShare, delayText, ageText } from './live.js';
 import { matchTrip } from './match.js';
 import { MODES, MODE_KEYS, modeOf, modeOn } from './modes.js';
 
@@ -147,7 +147,6 @@ async function boot() {
   render();
   setInterval(tick, 1000); tick();
   initLive((changed) => { drawShareBar(); if (changed && !busyTyping()) render(true); });
-  welcome();
   tryAutoGps();
   initReports(() => { if (!busyTyping() && (S.detail ? ['station', 'train'].includes(S.detail.type) : S.tab === 'lapor' || S.tab === 'peta') && !S.q) render(true); });
   setInterval(() => { if (!document.hidden && !busyTyping()) render(true); }, 15000);
@@ -306,7 +305,7 @@ function initMap() {
       };
       for (const id of ['tr-c', 'car-c']) { map.on('mousemove', id, hov); map.on('mouseleave', id, () => hoverPop.remove()); }
     }
-    map.on('dragstart', () => { if (S.follow) { S.follow = false; toast('Berhenti mengikuti kereta'); render(true); } if (gpsFollow) { gpsFollow = false; $('#b-locate')?.setAttribute('aria-pressed', 'false'); } });
+    map.on('dragstart', () => { if (S.follow) { S.follow = false; toast('Berhenti mengikuti kereta'); render(true); } if (gpsFollow) { gpsFollow = false; const bl = $('#b-locate'); if (bl) { bl.setAttribute('aria-pressed', 'false'); bl.dataset.gps = gpsWatchId != null ? 'active' : ''; } } });
     map.on('moveend', () => writeHash());
     applyLayers();
     if (S.detail) focusDetail(false);
@@ -403,7 +402,7 @@ function drawTrains(run) {
     const dim = (selLine && r.trip.line !== selLine) || (jTrips && !jTrips.has(r.trip.id)) ? 1 : 0;
     const k = stockKey(l);
     const lbl = isSel || (z13 && !dim) ? trainInfo(r.trip).label : '';
-    const props = { id: r.trip.id, date: r.trip.date, color: l.color, sel: isSel ? 1 : 0, dim, live: !S.at && liveOf(r.trip.date, r.trip.id) ? 1 : 0 };
+    const props = { id: r.trip.id, date: r.trip.date, color: l.color, sel: isSel ? 1 : 0, dim, live: !S.at && liveOf(r.trip.date, r.trip.id)?.confirmed ? 1 : 0 };
     let p = r.s.p;
     if (cars) {
       const st = STOCK[k];
@@ -481,7 +480,7 @@ function cardHtml(id, date, liveOnly = false) {
     <div id="tlive">${liveBadge(trip)}${live}</div>
     ${shareButton(trip)}
     ${formationHtml(stockKey(l), { women: womenCars(l), compact: true })}
-    <div class="acts"><button type="button" class="btn small primary" data-open="train:${esc(trip.id)}:${trip.date}">Jadwal &amp; detail</button><button type="button" class="btn small" data-act="card-top">Lihat 3D 🧊</button></div></div>`;
+    <div class="acts"><button type="button" class="btn small primary" data-open="train:${esc(trip.id)}:${trip.date}">Jadwal &amp; detail</button><button type="button" class="btn small" data-act="card-top">Lihat 3D</button></div></div>`;
 }
 
 /** Zoom in on one train so every car is visible, and keep the map on it. */
@@ -718,7 +717,7 @@ function homeView() {
   const mine = lastRunning.filter((r) => lineOn(lineOf(r.trip.line)));
   const hour = Math.floor(c.sec / 3600);
   const greet = hour < 4 ? 'Dini hari' : hour < 11 ? 'Pagi' : hour < 15 ? 'Siang' : hour < 19 ? 'Sore' : 'Malam';
-  const nLive = liveList().length;
+  const nLive = liveList().filter((x) => x.confirmed).length;
   let h = `<section class="hero"><p class="hi">${greet} · Pantau Kereta</p><p class="count"><b>${mine.length}</b><span>kereta berjalan<br><i id="tick-now">${fmt(c.sec)}</i> WIB${S.at ? ' · simulasi' : ''}</span></p>
     <div class="hero-pills"><span class="hpill${nLive ? ' on' : ''}"><i></i>${nLive ? `${nLive} kereta terkalibrasi` : 'Mode jadwal resmi'}</span><button type="button" class="hpill" data-act="surprise">Lihat kereta 3D</button></div></section>`;
   h += `<div class="tiles">
@@ -730,7 +729,7 @@ function homeView() {
     const nx = E.nextService(c);
     h += `<p class="hint"><b>Tidak ada kereta pilihanmu yang sedang jalan.</b> ${nx && lineOn(lineOf(nx.trip.line)) ? `Berikutnya ${esc(trainName(nx.trip))} pukul ${fmt(nx.trip.start)} dari ${esc(stOf(nx.trip.sids[0]).name)}.` : 'Ubah pilihan jenis kereta di atas peta.'}</p>`;
   }
-  const lv = lastRunning.filter((r) => !S.at && liveOf(r.trip.date, r.trip.id));
+  const lv = lastRunning.filter((r) => !S.at && liveOf(r.trip.date, r.trip.id)?.confirmed);
   if (lv.length) h += `<div class="sech"><h2>Terkalibrasi penumpang</h2></div><div class="list">${lv.slice(0, 6).map((r) => trainRow(r.trip, r.s)).join('')}</div>`;
   h += favCard(c);
   const rep = latestReports(3);
@@ -743,34 +742,43 @@ function homeView() {
   return h;
 }
 
-/* ---------- persistent schedule calibration from riders ---------- */
+/* ---------- verified anti-trolling schedule calibration ---------- */
 function liveTag(t) {
   const l = !S.at && liveOf(t.date, t.id);
-  return l ? `<em class="livetag${l.delay >= 120 ? ' late' : ''}">● ${esc(delayText(l.delay))}</em> ` : '';
+  return l && l.confirmed ? `<em class="livetag${l.delay >= 120 ? ' late' : ''}">● ${esc(delayText(l.delay))}</em> ` : '';
 }
 function liveBadge(trip) {
   const l = !S.at && liveOf(trip.date, trip.id);
-  if (!l) return `<div class="livebox"><svg class="i"><use href="#i-clock"/></svg><div><b>Posisi sesuai jadwal</b><span>belum ada laporan posisi penumpang</span></div></div>`;
+  if (!l) return `<div class="livebox"><svg class="i"><use href="#i-clock"/></svg><div><b>Posisi sesuai jadwal</b><span>belum ada konfirmasi penumpang</span></div></div>`;
   const ageSec = Math.round(l.age + (Date.now() - l.got) / 1000);
-  return `<div class="livebox on"><span class="pulse"></span><div><b>Terkalibrasi · ${esc(delayText(l.delay))}</b><span>${l.riders} laporan · diperbarui ${esc(ageText(ageSec))}${l.local ? ' (lokal)' : ''}</span></div></div>`;
+  if (!l.confirmed) {
+    return `<div class="livebox pend"><span class="pulse wait"></span><div><b>Menunggu konfirmasi · ${esc(delayText(l.delay))}</b><span>${l.riders} laporan terverifikasi · butuh 1 penumpang lain agar posisi global bergeser</span></div></div>`;
+  }
+  return `<div class="livebox on"><span class="pulse"></span><div><b>Terkonfirmasi · ${esc(delayText(l.delay))}</b><span>${l.riders} penumpang · diperbarui ${esc(ageText(ageSec))}${l.local ? ' (lokal)' : ''}</span></div></div>`;
 }
 function shareButton(trip) {
   if (!LIVE_ENABLED || trip.est || isFr(lineOf(trip.line))) return '';
-  const on = sharing()?.id === trip.id && sharing()?.date === trip.date;
-  const stopsOpts = trip.sids.map((sid) => `<option value="${esc(sid)}">${esc(stOf(sid)?.name || sid)}</option>`).join('');
-  const mainBtn = on
-    ? `<div class="acts grid"><button type="button" class="btn primary" data-act="share-nudge">Perbarui posisi</button><button type="button" class="btn" data-act="share-stop">Selesai lapor</button></div>`
-    : `<button type="button" class="btn wide live" data-act="share-start" data-id="${esc(trip.id)}" data-date="${trip.date}"><svg class="i"><use href="#i-live"/></svg>Saya di kereta ini · lapor posisi GPS</button>`;
-  const manualBox = `<form class="checkin-box" data-checkin="${esc(trip.id)}" data-date="${trip.date}" data-label="${esc(trainInfo(trip).short + ' → ' + trip.head)}">
-    <b>Atau lapor manual lewat stasiun</b>
-    <div class="rsend"><select class="stselect" name="stationId" aria-label="Pilih stasiun sekarang">${stopsOpts}</select><button type="submit">Lapor</button></div>
-  </form>`;
-  return mainBtn + manualBox;
+  const s = sharing();
+  const on = s?.id === trip.id && s?.date === trip.date;
+  if (on) {
+    const pct = Math.min(100, Math.round(((s.progressM || 0) / 80) * 100));
+    if (!s.verified) {
+      return `<div class="vbox"><div class="vh"><span class="pulse ${s.status}"></span><b>Verifikasi posisi di kereta</b><span>${s.progressM || 0}/80 m</span></div><div class="vprog"><i style="width:${pct}%"></i></div><p>${esc(s.message)}</p><button type="button" class="btn small wide" data-act="share-retract">Batalkan verifikasi</button></div>`;
+    }
+    return `<div class="vbox ok"><div class="vh"><span class="pulse"></span><b>Posisi terverifikasi</b></div><p>${esc(s.message)}</p><div class="acts grid"><button type="button" class="btn small primary" data-act="share-stop">Selesai (simpan)</button><button type="button" class="btn small danger-soft" data-act="share-retract">Batalkan laporan</button></div></div>`;
+  }
+  return `<div class="vwrap"><button type="button" class="btn wide live" data-act="share-start" data-id="${esc(trip.id)}" data-date="${trip.date}"><svg class="i"><use href="#i-live"/></svg>Saya di kereta ini</button><span class="vnote">Verifikasi otomatis butuh gerak maju ≥ 80 m searah rel agar tidak bisa diisengi.</span></div>`;
 }
 function drawShareBar() {
   const el = $('#sharebar'), s = sharing();
   el.hidden = !s; app.toggleAttribute('data-sharing', !!s);
-  if (s) el.innerHTML = `<span class="pulse ${s.status}"></span><div><b>${esc(s.label)}</b><span>${esc(s.message)}</span></div><div class="sb-acts"><button type="button" data-act="share-nudge">Perbarui</button><button type="button" class="sb-done" data-act="share-stop">Selesai</button></div>`;
+  if (!s) return;
+  const pct = Math.min(100, Math.round(((s.progressM || 0) / 80) * 100));
+  const prog = !s.verified ? `<div class="vprog"><i style="width:${pct}%"></i></div>` : '';
+  const btns = s.verified
+    ? `<button type="button" class="sb-done" data-act="share-stop">Selesai</button><button type="button" data-act="share-retract">Batal</button>`
+    : `<button type="button" data-act="share-retract">Batal</button>`;
+  el.innerHTML = `<span class="pulse ${s.status}"></span><div class="sb-info"><b>${esc(s.label)}</b><span>${esc(s.message)}</span>${prog}</div><div class="sb-acts">${btns}</div>`;
 }
 function modal(title, body) {
   const el = $('#about');
@@ -786,11 +794,11 @@ function beginShare(id, date) {
   closeCard(); open('train', id, { date: f.trip.date }); sheetTo('peek'); drawShareBar();
   S.follow = true;
 }
-/** "I'm on a train": match GPS fix against active trains to submit a persistent schedule calibration. */
+/** "I'm on a train": match GPS fix against active trains within 120 m of track before starting 2-point motion verification. */
 function ride() {
   if (!navigator.geolocation) return toast('Perangkat ini tidak mendukung GPS');
-  const intro = '<p>Posisimu dicocokkan ke rel untuk mengkalibrasi selisih jadwal kereta. <b>Koordinatmu tidak disimpan</b>, hanya selisih waktunya yang tetap aktif hingga 3 jam walau GPS terputus.</p>';
-  modal('Lapor posisi kereta', `${intro}<div class="finding"><span class="pulse"></span>Mencari kereta di sekitarmu…</div>`);
+  const intro = '<p>Posisimu harus berada <b>≤ 120 m dari rel</b> lalu diverifikasi gerak maju <b>≥ 80 m searah rute kereta</b> agar tidak bisa diisengi. Koordinatmu tidak disimpan — hanya selisih waktunya yang aktif hingga 3 jam.</p>';
+  modal('Lapor posisi kereta', `${intro}<div class="finding"><span class="pulse"></span>Mencari kereta di sekitar rel…</div>`);
   startGpsWatch({ follow: false, silent: true });
   navigator.geolocation.getCurrentPosition((pos) => {
     if ($('#about').hidden) return;
@@ -800,13 +808,13 @@ function ride() {
     for (const a of E.active(c)) {
       const l = lineOf(a.trip.line); if (!l || isFr(l) || a.trip.est) continue;
       const m = matchTrip(E, a.trip, c.sec + a.off, p);
-      if (m && m.dist <= 500 && m.delay > -1200 && m.delay < 14400) found.push({ trip: a.trip, l, m, score: Math.abs(m.delay) + m.dist });
+      if (m && m.dist <= 120 && m.delay >= -480 && m.delay <= 7200) found.push({ trip: a.trip, l, m, score: Math.abs(m.delay) + m.dist * 2 });
     }
     found.sort((a, b) => a.score - b.score);
     modal('Pilih kereta yang kamu naiki', found.length
-      ? `${intro}<div class="list">${found.slice(0, 6).map(({ trip, l, m }) => `<button type="button" class="row" data-act="share-start" data-id="${esc(trip.id)}" data-date="${trip.date}">${lb(l)}<span class="main"><b>ke ${esc(trip.head)}</b><span>${esc(trainInfo(trip).short)} · ${esc(trainInfo(trip).num)} · ${esc(delayText(m.delay))}</span></span><svg class="i chev"><use href="#i-chev"/></svg></button>`).join('')}</div>`
-      : `<div class="empty"><div class="art"><svg class="i"><use href="#i-train"/></svg></div><b>Belum ada kereta yang cocok di dekat GPS</b>Kamu bisa membuka kereta secara manual lewat tab Kereta lalu lapor posisimu lewat nama stasiun.</div><button type="button" class="btn wide primary" data-act="ride">Cari lagi</button>`);
-  }, (e) => modal('Lokasi belum terbaca', `<p>${e.code === 1 ? 'Izin lokasi ditolak. Aktifkan izin lokasi di pengaturan browser, atau buka kereta manual lalu lapor lewat stasiun.' : 'GPS belum dapat sinyal.'}</p><button type="button" class="btn wide primary" data-act="ride">Coba lagi</button>`), { enableHighAccuracy: true, timeout: 12000, maximumAge: 5000 });
+      ? `${intro}<div class="list">${found.slice(0, 6).map(({ trip, l, m }) => `<button type="button" class="row" data-act="share-start" data-id="${esc(trip.id)}" data-date="${trip.date}">${lb(l)}<span class="main"><b>ke ${esc(trip.head)}</b><span>${esc(trainInfo(trip).short)} · ${esc(trainInfo(trip).num)} · ${Math.round(m.dist)} m dari rel</span></span><svg class="i chev"><use href="#i-chev"/></svg></button>`).join('')}</div>`
+      : `<div class="empty"><div class="art"><svg class="i"><use href="#i-train"/></svg></div><b>Posisimu belum berada di jalur kereta aktif</b>Untuk mencegah laporan palsu, lapor posisi hanya bisa dimulai saat GPS berada ≤ 120 m dari rel dan kereta sedang melaju.</div><button type="button" class="btn wide primary" data-act="ride">Cek GPS lagi</button>`);
+  }, (e) => modal('Lokasi belum terbaca', `<p>${e.code === 1 ? 'Izin lokasi ditolak. Aktifkan izin lokasi di pengaturan browser untuk verifikasi posisi kereta.' : 'GPS belum dapat sinyal. Coba dekat jendela lalu ulangi.'}</p><button type="button" class="btn wide primary" data-act="ride">Coba lagi</button>`), { enableHighAccuracy: true, timeout: 12000, maximumAge: 5000 });
 }
 function surprise() {
   const pool = E.running(clock()).filter((r) => { const l = lineOf(r.trip.line); return l && lineOn(l) && r.s.kind === 'run'; });
@@ -1301,7 +1309,7 @@ function back(push = true) {
   S.detail = null; S.follow = false;
   if (map?.getSource('route')) map.getSource('route').setData(FC());
   if (S.tab === 'rute' && S.planRes?.length) drawJourney(S.planRes[0], false);
-  render(); applyLayers(); writeHash(push);
+  render(); applyLayers(); writeHash(push); if (S.tab === 'peta') sheetTo('peek');
 }
 function focusDetail(animate) {
   if (!map?.getSource('route')) return;
@@ -1329,7 +1337,7 @@ function focusDetail(animate) {
 }
 function padding() {
   if (innerWidth >= 760) return { top: 60, bottom: 60, left: 60, right: 80 };
-  return { top: 70, bottom: Math.round(innerHeight * 0.45), left: 30, right: 60 };
+  return { top: 70, bottom: 90, left: 24, right: 60 };
 }
 
 /* ---------- URL hash ---------- */
@@ -1366,26 +1374,21 @@ function readHash(initial) {
 }
 addEventListener('popstate', () => { readHash(false); closeCard(); render(); applyLayers(); focusDetail(true); });
 
-/* ---------- mobile bottom sheet ---------- */
-const pane = $('#pane');
+/* ---------- simple mobile panel (no drag sheet needed) ---------- */
 let sheetState = 'peek';
-function sheetY(st) {
-  const H = pane.getBoundingClientRect().height || innerHeight;
-  return st === 'full' ? 0 : st === 'half' ? Math.round(H * 0.45) : Math.max(0, H - 176);
+function sheetTo(st) {
+  if (innerWidth >= 760) return;
+  sheetState = st;
+  app.dataset.sheet = st;
+  app.dataset.panel = st === 'peek' ? 'closed' : 'open';
 }
-function sheetTo(st) { if (innerWidth >= 760) return; sheetState = st; app.dataset.sheet = st; pane.style.setProperty('--sheet-y', sheetY(st) + 'px'); }
 function bindSheet() {
-  let y0 = 0, base = 0, dy = 0, drag = false;
-  const down = (e) => { if (innerWidth >= 760 || e.target.closest('button')) return; drag = true; y0 = e.clientY; base = sheetY(sheetState); dy = 0; pane.classList.add('dragging'); e.target.setPointerCapture?.(e.pointerId); };
-  const move = (e) => { if (!drag) return; dy = e.clientY - y0; pane.style.setProperty('--sheet-y', Math.max(0, base + dy) + 'px'); };
-  const up = () => {
-    if (!drag) return; drag = false; pane.classList.remove('dragging');
-    const y = base + dy, cand = ['full', 'half', 'peek'].map((s) => [s, Math.abs(sheetY(s) - y)]).sort((a, b) => a[1] - b[1]);
-    if (Math.abs(dy) < 6) sheetTo(sheetState === 'peek' ? 'half' : sheetState === 'half' ? 'full' : 'half'); else sheetTo(cand[0][0]);
+  const sync = () => {
+    if (innerWidth >= 760) { delete app.dataset.panel; return; }
+    sheetTo(S.detail ? 'full' : S.tab === 'peta' ? 'peek' : 'full');
   };
-  for (const el of [$('#grab'), $('.phead')]) { el.addEventListener('pointerdown', down); el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); }
-  addEventListener('resize', () => sheetTo(sheetState));
-  sheetTo(S.detail ? 'half' : S.tab === 'peta' ? 'peek' : 'full');
+  addEventListener('resize', sync);
+  sync();
 }
 
 /* ---------- UI bindings ---------- */
@@ -1425,7 +1428,8 @@ function updateMeMarker(z) {
 function startGpsWatch({ follow = true, openNear = false, silent = false } = {}) {
   if (!navigator.geolocation) { if (!silent) toast('Browser ini tidak bisa membaca lokasi'); return; }
   gpsFollow = follow;
-  $('#b-locate')?.setAttribute('aria-pressed', String(follow));
+  const bl = $('#b-locate');
+  if (bl) { bl.setAttribute('aria-pressed', String(follow)); bl.dataset.gps = follow ? 'follow' : 'active'; }
   let first = true;
   if (gpsWatchId != null) {
     if (meTarget) {
@@ -1448,7 +1452,8 @@ function startGpsWatch({ follow = true, openNear = false, silent = false } = {})
       if (e.code === 1) {
         if (gpsWatchId != null) { navigator.geolocation.clearWatch(gpsWatchId); gpsWatchId = null; }
         gpsFollow = false;
-        $('#b-locate')?.setAttribute('aria-pressed', 'false');
+        const bl = $('#b-locate');
+        if (bl) { bl.setAttribute('aria-pressed', 'false'); bl.dataset.gps = ''; }
         if (!silent) toast('Izin lokasi ditolak. Nyalakan di pengaturan browser.');
       } else if (!silent && first) {
         toast('Mencari sinyal GPS…');
@@ -1505,7 +1510,7 @@ function aboutSheet() {
   <li><b>MRT Jakarta:</b> ${SRC['shiori-mrt']()}</li>
   <li><b>LRT Jakarta, LRT Jabodebek, Skytrain:</b> data terbuka ${A_SH}. Waktu tiba di stasiun akhir ditaksir.</li>
   <li><b>Whoosh:</b> <span class="badge est">Perkiraan</span> dari pola frekuensi yang diumumkan KCIC. Jadwal resminya belum tersedia sebagai data terbuka.</li>
-  <li>Posisi dan prediksi tiba dihitung dari jadwal di atas geometri rel OpenStreetMap. Operator tidak membuka data GPS kereta. Kereta bertanda <b>LIVE</b> dikoreksi dengan GPS penumpang yang sukarela berbagi (belum diverifikasi operator); sisanya murni jadwal. Nomor peron belum ada di sumber data mana pun.</li></ul>
+  <li>Posisi dan prediksi tiba dihitung dari jadwal di atas geometri rel OpenStreetMap. Operator tidak membuka data GPS kereta. Kereta bertanda <b>Terkonfirmasi</b> dikalibrasi dari penumpang yang lolos verifikasi gerak maju ≥ 80 m searah rel (minimal 2 penumpang independen untuk menggeser posisi global); sisanya murni jadwal. Nomor peron belum ada di sumber data mana pun.</li></ul>
   <h3>Perencana perjalanan</h3><p>Rute dihitung di perangkatmu dengan Connection Scan Algorithm atas semua jadwal di atas. KA barang tidak dipakai karena tidak mengangkut penumpang. Pindah kereta di stasiun yang sama minimal 3 menit; jalan kaki ke stasiun yang terhubung dihitung dari jaraknya.</p>
   <h3>Peta</h3><p>Data peta © kontributor OpenStreetMap (ODbL). Tile vektor dari OpenFreeMap. Pencarian tempat oleh Photon (komoot).</p>
   <h3>Privasi</h3><p>Tidak ada akun. Lokasi hanya dikirim saat kamu menekan bagikan GPS; yang disimpan cuma selisih waktu kereta, bukan koordinatmu, dan dihapus otomatis. Stasiunku, riwayat, rute, dan pilihan lapisan disimpan hanya di browser ini.</p>
@@ -1551,15 +1556,14 @@ function bindUI() {
     else if (a === 'ride') ride();
     else if (a === 'surprise') surprise();
     else if (a === 'share-start') beginShare(t.dataset.id, t.dataset.date);
-    else if (a === 'share-nudge') { nudgeShare(); drawShareBar(); }
-    else if (a === 'share-stop') { stopShare(); drawShareBar(); toast('GPS dimatikan · kalibrasi posisi kereta tetap aktif.'); }
+    else if (a === 'share-stop') { const ok = !!sharing()?.verified; stopShare(); drawShareBar(); toast(ok ? 'GPS dimatikan · kalibrasi posisi tetap aktif hingga 3 jam.' : 'Verifikasi posisi dihentikan.'); }
     else if (a === 'share-retract') { retractShare(); drawShareBar(); toast('Laporan posisi dibatalkan.'); }
     else if (a === 'theme') { try { localStorage.setItem('pantau-kereta:theme', DARK ? 'light' : 'dark'); } catch {} location.reload(); }
     else if (a === 'about') aboutSheet();
     else if (a === 'about-close') $('#about').hidden = true;
     else if (a === 'locate') locate();
     else if (a === 'share') share();
-    else if (a === 'fit') focusDetail(true);
+    else if (a === 'fit') { focusDetail(true); sheetTo('peek'); }
     else if (a === 'full') { S.detail.full = true; S.ttDate = null; render(); }
     else if (a === 'full-off') { S.detail.full = false; render(); }
     else if (a === 'pass') { S.showPass = t.checked; render(true); }
@@ -1583,21 +1587,7 @@ function bindUI() {
     else if (a === 'jpl-on') { setJPL(true); loadJPL().then(() => render()).catch(() => {}); }
     else if (a === 'layers-close') { $('#layers').hidden = true; $('#b-layers').setAttribute('aria-pressed', 'false'); }
     else if (a === 'fav') { S.fav = S.fav === S.detail.id ? null : S.detail.id; LS.set('fav', S.fav); toast(S.fav ? 'Disimpan sebagai stasiunku' : 'Stasiunku dilepas'); render(true); }
-    else if (a === 'follow') { S.follow = !S.follow; toast(S.follow ? 'Peta ikut bergerak bersama kereta ini' : 'Berhenti mengikuti'); render(true); }
-  });
-  document.addEventListener('submit', async (e) => {
-    const f = e.target.closest?.('form[data-checkin]');
-    if (!f) return;
-    e.preventDefault();
-    const sid = new FormData(f).get('stationId');
-    if (!sid) return;
-    const btn = f.querySelector('[type=submit]');
-    if (btn) btn.disabled = true;
-    const res = await checkInStation(f.dataset.checkin, f.dataset.date, f.dataset.label, String(sid));
-    if (btn) btn.disabled = false;
-    if (res.error) return toast(res.error);
-    toast(`Posisi kereta dikalibrasi (${delayText(res.delay)})`);
-    render(true);
+    else if (a === 'follow') { S.follow = !S.follow; toast(S.follow ? 'Peta ikut bergerak bersama kereta ini' : 'Berhenti mengikuti'); render(true); if (S.follow) sheetTo('peek'); }
   });
   document.addEventListener('change', (e) => {
     const k = e.target.dataset?.layer; if (k === 'jpl') { setJPL(e.target.checked); return; } if (k === 'terminals') { S.layers.terminals = e.target.checked; setTerminals(); applyLayers(); return; }

@@ -233,6 +233,8 @@ button.row:active{background:var(--elev)}
 .stop .tm{text-align:right;font-weight:800;font-variant-numeric:tabular-nums}.stop .tm small{display:block;font-size:10.5px;font-weight:500;color:var(--text2)}
 .stop.past{opacity:.45}
 .stop.cur{background:var(--soft)}.stop.cur::after{background:var(--signal);width:15px;height:15px;margin-top:-7.5px;left:13.5px}
+.stop.dwell{background:var(--ok-soft)}.stop.dwell::after{background:var(--ok);border-color:var(--ok)}
+.orig{display:block;font-size:10px;font-weight:500;color:var(--text3);text-decoration:line-through}
 .stop.passing .nm,.stop .tm.pass{color:var(--text3);font-weight:500;font-size:12px}.stop.passing::after{width:6px;height:6px;left:18px;margin-top:-3px;border-width:0;background:var(--card)}
 .spchart{width:100%;height:auto;display:block;border-radius:8px;background:var(--card);border:1px solid var(--border);color:var(--text2)}.spchart text{fill:var(--text2)}
 
@@ -294,7 +296,7 @@ button.row:active{background:var(--elev)}
 .times{display:grid;grid-template-columns:repeat(auto-fill,minmax(66px,1fr));gap:6px}
 .tbtn{display:grid;justify-items:center;text-align:center;padding:6px 2px;border-radius:8px;background:var(--card);border:1px solid var(--border);border-top:3px solid var(--c)}
 .tbtn b{font-weight:800;font-variant-numeric:tabular-nums}.tbtn span{font-size:10px;color:var(--text2);max-width:100%;overflow:hidden;text-overflow:ellipsis}
-.tbtn.past{opacity:.4}.tbtn.e b{color:var(--warn)}.tbtn.f{border-style:dashed}
+.tbtn.past{opacity:.4}.tbtn.e b{color:var(--warn)}.tbtn.f{border-style:dashed}.tbtn.live{border-color:var(--ok);background:var(--ok-soft)}.tbtn.live b{color:var(--ok)}
 .frinfo{border-color:var(--warn)}
 .fcats{display:grid;margin-left:20px}.fcats small{color:var(--text2);font-size:11px;margin-left:3px}
 .tleg{display:grid;gap:5px;margin:4px 0 8px}

@@ -35,8 +35,13 @@ export function matchTrip(E, trip, t, p) {
     let at;
     // standing at a station: any time between arrival and departure is "on time"
     const near = q.s < 150 ? i : q.s > pl.len - 150 ? i + 1 : -1;
-    if (near >= 0 && trip.flags[near] & 1) {
-      at = Math.max(near === 0 ? Math.min(t, V.dep[0]) : V.arr[near], Math.min(t, V.dep[near]));
+    const stopIdx = near >= 0 && (trip.flags[near] & 1) ? near : -1;
+    if (stopIdx >= 0) {
+      const lo = stopIdx === 0 ? V.dep[0] - 60 : V.arr[stopIdx];
+      const hi = V.dep[stopIdx];
+      // If current clock is inside the scheduled dwell, delay is 0; otherwise pin to midpoint of dwell
+      // so Engine.state(trip, clock - delay) reliably reports { kind: 'dwell', at: stopIdx }.
+      at = t >= lo && t <= hi ? t : (lo + hi) / 2;
     } else {
       const m = E.segMotion(trip, i);
       let lo = 0, hi = m.T;
@@ -46,7 +51,7 @@ export function matchTrip(E, trip, t, p) {
     const delay = t - at;
     // where legs overlap (loops, branches) prefer the one that implies the smaller delay
     const score = q.dist + Math.abs(delay) * 0.05;
-    if (!best || score < best.score) best = { dist: q.dist, delay, s: totalS, score };
+    if (!best || score < best.score) best = { dist: q.dist, delay, s: totalS, stopIdx, score };
   }
   return best;
 }

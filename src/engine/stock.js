@@ -1,3 +1,4 @@
+import { carCanvas } from './art.js';
 // Rolling stock drawn on the map: typical formation, car lengths (m) and a simplified livery per type.
 // These are illustrations of the stock usually used on a service, not the exact unit on a given trip.
 
@@ -30,10 +31,17 @@ const C = {
   hopper: { b: '#8C9198', s1: '#6F747B', s2: '#A9AEB4' },
 };
 
-const emu = (n, len, liv, endLen = len) => Array.from({ length: n }, (_, i) => ({ len: i === 0 || i === n - 1 ? endLen : len, liv, cab: i === 0 ? 'f' : i === n - 1 ? 'r' : '' }));
-const hauled = (loco, locoLen, coaches) => [{ len: locoLen, liv: loco, cab: 'f', loco: true }, ...coaches.map((liv) => ({ len: 20.9, liv }))];
-
-const wagons = (loco, locoLen, livs, n, len) => [{ len: locoLen, liv: loco, cab: 'f', loco: true }, ...Array.from({ length: n }, (_, i) => ({ len, liv: livs[i % livs.length] }))];
+const PANTO = new Set(['krl', 'mrt', 'ea203', 'whoosh']);
+const emu = (n, len, liv, endLen = len) => Array.from({ length: n }, (_, i) => {
+  const end = i === 0 ? 'front' : i === n - 1 ? 'rear' : '';
+  return { len: end ? endLen : len, liv, end, kind: 'emu', panto: !end && PANTO.has(liv) && i % 3 === 1, nose: end && C[liv].nose > 5 ? C[liv].nose : 0, label: end ? 'Kabin' : 'Kereta' };
+});
+const KIND_LABEL = { gen: 'Pembangkit', dining: 'Makan', eko: 'Penumpang', eks: 'Eksekutif', bagasi: 'Bagasi', tank: 'Ketel', container: 'Peti kemas', flat: 'Datar', boxcar: 'Tertutup', hopper: 'Terbuka' };
+const locoCar = (liv, len) => ({ len, liv, kind: 'loco', label: liv === 'cc201' ? 'Lok CC 201' : 'Lok CC 206' });
+const hauled = (loco, locoLen, coaches) => [locoCar(loco, locoLen), ...coaches.map(([liv, kind], i) => ({ len: 20.9, liv, kind, label: KIND_LABEL[kind], tail: i === coaches.length - 1 }))];
+const wagonKind = (liv) => (/^ketel/.test(liv) ? 'tank' : /^ctr/.test(liv) ? 'container' : liv === 'flat' ? 'flat' : liv === 'bagasi' ? 'bagasi' : liv === 'hopper' ? 'hopper' : 'boxcar');
+const wagons = (loco, locoLen, livs, n, len) => [locoCar(loco, locoLen), ...Array.from({ length: n }, (_, i) => { const liv = livs[i % livs.length]; return { len, liv, kind: wagonKind(liv), label: KIND_LABEL[wagonKind(liv)] }; })];
+const run = (n, liv, kind) => Array.from({ length: n }, () => [liv, kind]);
 /** Typical formations. `n` text is shown in the legend and the train card. */
 export const STOCK = {
   krl12: { name: 'KRL Commuter Line', model: 'JR 205 / CLI-125', note: '12 kereta', cars: emu(12, 20, 'krl') },
@@ -45,9 +53,9 @@ export const STOCK = {
   whoosh: { name: 'Whoosh', model: 'KCIC400AF', note: '8 kereta', cars: emu(8, 25, 'whoosh', 27.5) },
   ea203: { name: 'KA Bandara Soekarno-Hatta', model: 'EA203', note: '6 kereta', cars: emu(6, 20, 'ea203') },
   sky: { name: 'Skytrain Kalayang', model: 'Woojin / LEN', note: '2 kereta', cars: emu(2, 11.5, 'sky') },
-  argo: { name: 'KA Argo (eksekutif)', model: 'CC 206 + stainless steel', note: 'lok + 9 kereta', cars: hauled('cc206', 15.8, ['argoP', 'argo', 'argo', 'argo', 'argo', 'argo', 'argo', 'argo', 'argo']) },
-  ka: { name: 'KA antarkota', model: 'CC 206 + kereta eksekutif/ekonomi', note: 'lok + 9 kereta', cars: hauled('cc206', 15.8, ['coachP', 'coach', 'coach', 'coach', 'coach', 'coach', 'coach', 'coach', 'coach']) },
-  lokal: { name: 'KA lokal / commuter daerah', model: 'CC 201 + kereta ekonomi', note: 'lok + 5 kereta', cars: hauled('cc201', 14.1, ['coachP', 'lokal', 'lokal', 'lokal', 'lokal']) },
+  argo: { name: 'KA Argo (eksekutif)', model: 'CC 206 + stainless steel', note: 'lok + 9 kereta', cars: hauled('cc206', 15.8, [['argoP', 'gen'], ...run(4, 'argo', 'eks'), ['argo', 'dining'], ...run(3, 'argo', 'eks')]) },
+  ka: { name: 'KA antarkota', model: 'CC 206 + kereta eksekutif/ekonomi', note: 'lok + 9 kereta', cars: hauled('cc206', 15.8, [['coachP', 'gen'], ...run(4, 'coach', 'eko'), ['coach', 'dining'], ...run(3, 'coach', 'eko')]) },
+  lokal: { name: 'KA lokal / commuter daerah', model: 'CC 201 + kereta ekonomi', note: 'lok + 5 kereta', cars: hauled('cc201', 14.1, [['coachP', 'gen'], ...run(4, 'lokal', 'eko')]) },
   // KA barang (GAPEKA "Cargo", "Tanker", "Parcel", "Service", "Trans"): typical Java freight consists, illustration only
   fcargo: { name: 'KA barang peti kemas (Cargo)', model: 'CC 206 + gerbong datar peti kemas', note: 'lok + ±20 gerbong', freight: true, cars: wagons('cc206', 15.8, ['ctrA', 'ctrB', 'ctrD', 'ctrC', 'flat'], 20, 14) },
   ftanker: { name: 'KA ketel (Tanker)', model: 'CC 201 + gerbong ketel', note: 'lok + ±20 ketel', freight: true, cars: wagons('cc201', 14.1, ['ketel', 'ketel', 'ketelB'], 20, 12) },
@@ -98,16 +106,16 @@ export function spriteCanvas(key, px = 2) {
       g.lineTo(2, top + len); g.bezierCurveTo(2, top + nose, 2, top + nose * 0.55, 2 + W / 2, top); g.fill();
     } else {
       const tank = /^ketel/.test(car.liv);
-      rr(g, 1.2, top - 0.8, W + 1.6, len + 1.6, car.cab === 'f' || car.cab === 'r' ? 3.2 : tank ? 4.5 : 1.4); g.fill();
-      g.fillStyle = v.b; rr(g, 2, top, W, len, car.cab ? 2.6 : tank ? 4 : 1); g.fill();
+      rr(g, 1.2, top - 0.8, W + 1.6, len + 1.6, car.end || car.kind === 'loco' ? 3.2 : tank ? 4.5 : 1.4); g.fill();
+      g.fillStyle = v.b; rr(g, 2, top, W, len, car.end || car.kind === 'loco' ? 2.6 : tank ? 4 : 1); g.fill();
     }
     // livery bands (centre band + thin accent)
-    const y0 = top + (first && nose ? nose * 0.7 : first && car.cab ? 2.2 : 0.6), y1 = top + len - (last && car.cab === 'r' ? 2.2 : 0.6);
+    const y0 = top + (first && nose ? nose * 0.7 : first && (car.end || car.kind === 'loco') ? 2.2 : 0.6), y1 = top + len - (last && car.end === 'rear' ? 2.2 : 0.6);
     g.fillStyle = v.s1; g.fillRect(2 + W * 0.28, y0, W * 0.44, y1 - y0);
     g.fillStyle = v.s2; g.fillRect(2 + W * 0.44, y0, W * 0.12, y1 - y0);
-    if (car.loco) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(2 + W * 0.2, top + len * 0.45, W * 0.6, 1.2); }
+    if (car.kind === 'loco') { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(2 + W * 0.2, top + len * 0.45, W * 0.6, 1.2); }
     // cab front: windscreen + headlight; rear: tail lights
-    if (car.cab === 'f') {
+    if (car.end === 'front' || car.kind === 'loco') {
       const wy = top + (nose ? nose * 0.42 : 0.7);
       g.fillStyle = v.cab === '#FFFFFF' ? '#1d1d22' : v.cab; rr(g, 2 + W * 0.18, wy, W * 0.64, nose ? 2.4 : 2, 0.8); g.fill();
       g.fillStyle = '#1d1d22'; rr(g, 2 + W * 0.26, wy + 0.4, W * 0.48, 1.1, 0.4); g.fill();
@@ -139,70 +147,67 @@ function cut(tr, a, b) {
   return out;
 }
 
-// cab nose from the car end `e` inwards (dir +1 = front end at the head, -1 = rear end): tapered for long noses
-function nose(tr, e, f, dir, v, P, out) {
-  const seg = (x, y, props) => {
-    const [p, q] = dir > 0 ? [e + x, e + y] : [e - y, e - x];
-    const c = cut(tr, p, q); if (c.length > 1) out.push({ type: 'Feature', properties: { ...P, ...props }, geometry: { type: 'LineString', coordinates: c.reverse() } });
-  };
-  if (f > 5) {
-    seg(f * 0.4, f + 0.4, { r: 'nose', nw: 0.84, c: v.cab });
-    seg(0.2, f * 0.5, { r: 'nose', nw: v.nw, c: v.cab });
+/** Image id of one car; identical cars share an image. */
+export const carImageId = (c) => `car-${c.liv}-${c.kind}-${c.len}-${c.end || ''}-${c.panto ? 1 : 0}-${c.tail ? 1 : 0}-${c.nose || 0}`;
+export const colorsOf = (c) => C[c.liv];
+
+/** Every distinct car image used by any formation, drawn once and registered on the map. */
+export function carImages() {
+  const out = new Map();
+  for (const st of Object.values(STOCK)) for (const car of st.cars) {
+    const id = carImageId(car);
+    if (out.has(id)) continue;
+    const c = carCanvas(car, C[car.liv]);
+    out.set(id, c.getContext('2d').getImageData(0, 0, c.width, c.height));
   }
+  return out;
 }
 
-/** GeoJSON features for one train: per car body (line), cab noses, head- and tail-lights (points).
- * `gap` is the visual gap between cars in metres (depends on zoom). Coordinates go head → tail; lines are
- * reversed so line direction = direction of travel. */
-export function carFeatures(key, tr, props, gap, out) {
-  const st = STOCK[key];
+/** One point per car, placed and rotated along the track. Returns the middle of the train. */
+export function carFeatures(key, tr, props, size, out) {
+  const at = (d) => cut(tr, d, d + 0.1)[0];
   let off = 0;
-  const n = st.cars.length;
-  for (let i = 0; i < n; i++) {
-    const car = st.cars[i], v = C[car.liv];
-    const a = off + (i ? gap / 2 : 0), b = off + car.len - (i < n - 1 ? gap / 2 : 0);
+  for (const car of STOCK[key].cars) {
+    const h = at(off), t = at(off + car.len - 0.1);
     off += car.len;
-    const front = car.cab === 'f' && v.nose > 5 ? v.nose : 0, back = car.cab === 'r' && v.nose > 5 ? v.nose : 0;
-    const P = { ...props, b: v.b, s1: v.s1, s2: v.s2 };
-    const body = cut(tr, a + front, b - back);
-    if (body.length > 1) out.push({ type: 'Feature', properties: { ...P, r: 'car' }, geometry: { type: 'LineString', coordinates: body.reverse() } });
-    if (front) nose(tr, a, front, 1, v, P, out);
-    if (back) nose(tr, b, back, -1, v, P, out);
+    const b = (Math.atan2((h[0] - t[0]) * Math.cos((h[1] * Math.PI) / 180), h[1] - t[1]) * 180) / Math.PI;
+    out.push({ type: 'Feature', properties: { ...props, r: 'car', ic: carImageId(car), b: Number.isFinite(b) ? b : 0, sz: size }, geometry: { type: 'Point', coordinates: [(h[0] + t[0]) / 2, (h[1] + t[1]) / 2] } });
   }
-  const h = cut(tr, 0, 1.5), t = cut(tr, off - 1.5, off);
-  const brg = (a, b) => { const v = (Math.atan2((a[0] - b[0]) * Math.cos(a[1] * Math.PI / 180), a[1] - b[1]) * 180) / Math.PI; return Number.isFinite(v) ? v : 0; };
-  const hb = brg(h[0], h[h.length - 1]), tb = brg(t[t.length - 1], t[0]);
-  out.push({ type: 'Feature', properties: { ...props, r: 'cab', ci: 'cab-' + key, b: hb }, geometry: { type: 'Point', coordinates: h[0] } });
-  out.push({ type: 'Feature', properties: { ...props, r: 'tail', ci: 'tail-' + key, b: tb }, geometry: { type: 'Point', coordinates: t[t.length - 1] } });
-  return cut(tr, off / 2, off / 2 + 0.1)[0]; // middle of the train (hit target)
+  out.push({ type: 'Feature', properties: { ...props, r: 'head' }, geometry: { type: 'Point', coordinates: at(0) } });
+  if (props.sel) out.push({ type: 'Feature', properties: { ...props, r: 'glow' }, geometry: { type: 'LineString', coordinates: cut(tr, 0, off) } });
+  return at(off / 2);
 }
 
-// ---------- cab ends (high zoom): drawn pointing up, anchored at their top edge on the train end ----------
-export const CABW = 32; // CSS px across the track at icon-size 1
-/** Front (or rear) end of a train, top-down. Same width as the car body line so it caps it seamlessly. */
-export function cabCanvas(key, rear, px = 2) {
-  const st = STOCK[key], car = rear ? st.cars[st.cars.length - 1] : st.cars[0], v = C[car.liv];
-  const W = CABW, H = key === 'whoosh' && !rear ? 14 : 18, c = document.createElement('canvas');
-  c.width = W * px; c.height = H * px;
-  const g = c.getContext('2d'); g.scale(px, px);
-  const emu = !!car.cab && !car.loco, flat = rear && !car.cab; // coach end
-  const r = key === 'whoosh' ? 15 : flat ? 3 : car.loco ? 6 : 10;
-  const shape = (inset) => { g.beginPath(); g.moveTo(inset, H); g.lineTo(inset, r); g.arcTo(inset, inset, r, inset, r - inset); g.lineTo(W - r, inset); g.arcTo(W - inset, inset, W - inset, r, r - inset); g.lineTo(W - inset, H); g.closePath(); };
-  g.fillStyle = '#1d1d22'; shape(0); g.fill();
-  g.fillStyle = v.b; shape(1.6); g.fill();
-  if (emu || car.loco) {
-    // cab colour + windscreen band
-    g.fillStyle = v.cab || v.s1; g.save(); shape(1.6); g.clip(); g.fillRect(0, 0, W, rear ? 8 : 9); g.restore();
-    g.fillStyle = '#26303B'; g.beginPath(); g.ellipse(W / 2, 6.5, W * 0.33, 3, 0, 0, 7); g.fill();
-    g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(W * 0.3, 5.2, W * 0.16, 1);
+/* ---------- formation diagram (train card and detail): front of the train on the left ---------- */
+const thumbs = new Map();
+function carThumb(car) {
+  const id = carImageId(car);
+  if (!thumbs.has(id)) {
+    const src = carCanvas(car, C[car.liv]), k = 0.5;
+    const c = document.createElement('canvas');
+    c.width = Math.round(src.height * k); c.height = Math.round(src.width * k);
+    const g = c.getContext('2d');
+    g.translate(0, c.height); g.rotate(-Math.PI / 2); g.scale(k, k); g.drawImage(src, 0, 0);
+    thumbs.set(id, { url: c.toDataURL(), w: c.width, h: c.height });
   }
-  // livery bands continue from the body line (same proportions as car-s1 / car-s2)
-  const y0 = emu || car.loco ? 10 : 2;
-  g.fillStyle = v.s1; g.fillRect(W * 0.29, y0, W * 0.42, H - y0);
-  g.fillStyle = v.s2; g.fillRect(W * 0.44, y0, W * 0.12, H - y0);
-  if (car.loco) { g.fillStyle = 'rgba(0,0,0,.3)'; g.fillRect(W * 0.2, 13, W * 0.6, 1.4); }
-  // lights: white/yellow at the leading end, red at the rear
-  const lc = rear ? '#E0161E' : '#FFF3A0';
-  for (const x of [W * 0.2, W * 0.8]) { g.fillStyle = lc; g.beginPath(); g.arc(x, rear ? 3.4 : 3.2, 2, 0, 7); g.fill(); }
-  return { canvas: c, w: W, h: H, px };
+  return thumbs.get(id);
+}
+
+/** Summary like "1 lokomotif + 9 kereta". */
+export function formationSummary(key) {
+  const st = STOCK[key], locos = st.cars.filter((c) => c.kind === 'loco').length, rest = st.cars.length - locos;
+  return `${locos ? `${locos} lokomotif + ` : ''}${rest} ${st.freight && key !== 'fparcel' ? 'gerbong' : 'kereta'}`;
+}
+
+export function formationHtml(key, { women = false, compact = false } = {}) {
+  const st = STOCK[key], n = st.cars.length;
+  let seat = 0;
+  const items = st.cars.map((car, i) => {
+    const t = carThumb(car), w = women && (i === 0 || i === n - 1);
+    const no = car.kind === 'loco' ? '' : ++seat;
+    return `<li${w ? ' class="w"' : ''}><img src="${t.url}" width="${Math.round(t.w / 1.4)}" height="${Math.round(t.h / 1.4)}" alt=""><b>${no || car.label}</b>${compact ? '' : `<span>${w ? 'Wanita' : no ? car.label : ''}</span>`}</li>`;
+  }).join('');
+  const head = `<div class="fhead"><b>${formationSummary(key)}</b><span>±${Math.round(st.len / 10) * 10} m</span></div>`;
+  const note = compact ? '' : `<p class="fnote">${women ? 'Kereta paling depan dan belakang khusus wanita. ' : ''}${st.model}. Susunan yang umum dipakai, bisa berbeda pada hari tertentu.</p>`;
+  return `<div class="form${compact ? ' compact' : ''}">${head}<ol aria-label="Susunan rangkaian, depan di kiri"><li class="dir" aria-hidden="true">◀ depan</li>${items}</ol>${note}</div>`;
 }

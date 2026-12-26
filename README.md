@@ -4,6 +4,11 @@ Pantau perjalanan kereta Indonesia: KRL, MRT, LRT, KA Bandara, Whoosh, KA antark
 
 Turunan dari [podsni/sepur-live](https://github.com/podsni/sepur-live) (MIT, lihat `LICENSE.sepur-live`), dipindahkan ke Next.js dengan tampilan baru.
 
+## Fitur utama
+- Pilih jenis kereta (KRL, MRT, LRT, Jarak Jauh, Lokal, Bandara, Whoosh, Barang) lewat tombol di atas peta; boleh lebih dari satu. "Semua" berarti semua kereta penumpang.
+- Tab **Kereta**: daftar kereta menurut nama untuk hari ini, lengkap dengan status tiap perjalanan.
+- **Lihat dari atas**: rangkaian digambar per gerbong (lokomotif, pembangkit, kereta makan, pantograf), beserta diagram susunannya. Susunan adalah formasi umum, bukan data unit yang sedang jalan.
+
 ## Yang perlu diketahui
 - Posisi kereta **dihitung dari jadwal**, bukan GPS. Tidak ada sumber GPS terbuka.
 - MRT akhir pekan dan Whoosh adalah perkiraan frekuensi.

@@ -1,4 +1,4 @@
-import { index, integer, jsonb, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { index, integer, jsonb, pgTable, real, serial, text, timestamp } from "drizzle-orm/pg-core";
 
 /** Rebuilt KRL timetable pulled from the public ShioriLabs API. */
 export const timetableSnapshots = pgTable("timetable_snapshots", {
@@ -23,4 +23,19 @@ export const reports = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("reports_target_idx").on(t.targetType, t.targetId, t.createdAt), index("reports_created_idx").on(t.createdAt)],
+);
+
+/** Latest GPS-derived delay per sharing device. Coordinates are matched to the track and then discarded. */
+export const livePings = pgTable(
+  "live_pings",
+  {
+    device: text("device").primaryKey(),
+    tripId: text("trip_id").notNull(),
+    serviceDate: text("service_date").notNull(),
+    ipHash: text("ip_hash").notNull(),
+    delaySec: integer("delay_sec").notNull(),
+    speed: real("speed"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("live_pings_updated_idx").on(t.updatedAt), index("live_pings_ip_idx").on(t.ipHash)],
 );

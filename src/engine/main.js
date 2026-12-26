@@ -2,8 +2,11 @@ import maplibregl from 'maplibre-gl';
 import { Engine, jakartaClock, dayType, fmt, dur, addDays, VMAX } from './sched.js';
 import { initReports, reportSection, reportsView, latestReports } from './laporan.js';
 import FLEET from '../../public/data/fleet.json';
-import { STOCK, stockKey, LEGEND_FREIGHT, spriteCanvas, carFeatures, carImages, formationHtml, formationSummary } from './stock.js';
+import { STOCK, stockKey, LEGEND_FREIGHT, spriteCanvas, carFeatures, LIVERIES, carImages, formationHtml, formationSummary } from './stock.js';
 import { PXM } from './art.js';
+import { createTrainLayer, showroom } from './models3d.js';
+import { LIVE_ENABLED, initLive, attachLive, liveOf, liveList, sharing, startShare, stopShare, nudgeShare, retractShare, checkInStation, delayText, ageText } from './live.js';
+import { matchTrip } from './match.js';
 import { MODES, MODE_KEYS, modeOf, modeOn } from './modes.js';
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '';
@@ -11,7 +14,10 @@ const IS_STATIC = process.env.NEXT_PUBLIC_STATIC_EXPORT === '1';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const app = $('#app'), view = $('#view'), pbody = $('#pbody');
-const STYLE = 'https://tiles.openfreemap.org/styles/positron';
+const DARK = document.documentElement.dataset.theme === 'dark';
+const STYLE = `https://tiles.openfreemap.org/styles/${DARK ? 'dark' : 'positron'}`;
+const INKC = DARK ? '#f0f3f6' : '#111418', HALO = DARK ? '#0e1116' : '#ffffff';
+let train3d = null;
 const SYS_LABEL = { krl: 'KRL', mrt: 'MRT', lrtj: 'LRT Jakarta', jbdb: 'LRT Jabodebek', bandara: 'Bandara', whoosh: 'Whoosh', regional: 'Commuter daerah', kai: 'KA jarak jauh', barang: 'KA barang' };
 // KA barang categories as named in GAPEKA (suffix of the service name). GAPEKA does not list the commodity or shipper.
 const FCAT = { cargo: ['Cargo', 'barang umum', '#D9631E'], tanker: ['Tanker', 'KA ketel', '#C8102E'], parcel: ['Parcel', 'paket & kiriman', '#0F7C8C'], service: ['Service', 'KA barang lain', '#6B5B4B'], trans: ['Trans', 'KA barang lain', '#5A7D2A'] };
@@ -134,11 +140,15 @@ async function boot() {
   for (const x of NET.systems) if (x.id === 'krl') x.src = 'ShioriLabs · Merak: Open-KRL';
   E = new Engine(NET, TRIPS);
   E.freightOn = (l) => modeOn(S.modes, 'barang') && S.fcats.includes(l?.cat);
+  attachLive(E, () => !!S.at);
   bar(0.85);
   initMap();
   bindUI();
   render();
   setInterval(tick, 1000); tick();
+  initLive((changed) => { drawShareBar(); if (changed && !busyTyping()) render(true); });
+  welcome();
+  tryAutoGps();
   initReports(() => { if (!busyTyping() && (S.detail ? ['station', 'train'].includes(S.detail.type) : S.tab === 'lapor' || S.tab === 'peta') && !S.q) render(true); });
   setInterval(() => { if (!document.hidden && !busyTyping()) render(true); }, 15000);
   addEventListener('online', netState); addEventListener('offline', netState); netState();
@@ -227,12 +237,12 @@ function initMap() {
     for (const [id, img] of carImages()) map.addImage(id, img);
     for (const k of Object.keys(STOCK)) { const sp = spriteCanvas(k, dpr); map.addImage('tr-' + k, sp.canvas.getContext('2d').getImageData(0, 0, sp.canvas.width, sp.canvas.height), { pixelRatio: dpr }); }
     map.addSource('net', { type: 'geojson', data: FC(NET.net.map((n) => ({ type: 'Feature', properties: { m: n.m }, geometry: { type: 'LineString', coordinates: n.c } }))) });
-    map.addLayer({ id: 'net', type: 'line', source: 'net', paint: { 'line-color': '#B9B9C0', 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.6, 12, 1.6, 16, 3] } }, before);
+    map.addLayer({ id: 'net', type: 'line', source: 'net', paint: { 'line-color': DARK ? '#4a4768' : '#B9B9C0', 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.6, 12, 1.6, 16, 3] } }, before);
     map.addSource('tun', { type: 'geojson', data: FC(NET.tunnels.map((c) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: c } }))) });
     map.addLayer({ id: 'tun', type: 'line', source: 'tun', layout: { visibility: 'none' }, paint: { 'line-color': '#111', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2, 16, 7], 'line-dasharray': [1.2, 0.8], 'line-opacity': 0.75 } });
     map.addSource('lines', { type: 'geojson', data: lineFeatures() });
     const kaW = (a, b) => ['case', ['==', ['get', 'ka'], 1], a, b];
-    map.addLayer({ id: 'lines-case', type: 'line', source: 'lines', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 6, kaW(1.5, 2.5), 14, kaW(6, 9)] } });
+    map.addLayer({ id: 'lines-case', type: 'line', source: 'lines', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': HALO, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, kaW(1.5, 2.5), 14, kaW(6, 9)] } });
     map.addLayer({ id: 'lines', type: 'line', source: 'lines', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 6, kaW(1, 1.6), 14, kaW(3.5, 5.5)], 'line-opacity': kaW(0.55, 0.9) } });
     map.addSource('route', { type: 'geojson', data: FC() });
     map.addLayer({ id: 'route-case', type: 'line', source: 'route', filter: ['==', ['get', 'walk'], 0], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#111', 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 5, 14, 11], 'line-opacity': 0.8 } });
@@ -242,27 +252,34 @@ function initMap() {
     map.addLayer({ id: 'st-c', type: 'circle', source: 'stations', minzoom: 7, paint: {
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, ['case', ['==', ['get', 'big'], 1], 3.5, 2.5], 14, ['case', ['==', ['get', 'big'], 1], 8, 6]],
       'circle-color': '#fff', 'circle-stroke-color': ['get', 'color'], 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 9, 1.4, 14, 2.6] } });
-    map.addLayer({ id: 'st-l', type: 'symbol', source: 'stations', minzoom: 11.5, layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 11.5, 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-optional': true }, paint: { 'text-color': '#3a3a40', 'text-halo-color': '#fff', 'text-halo-width': 1.6 } });
+    map.addLayer({ id: 'st-l', type: 'symbol', source: 'stations', minzoom: 11.5, layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 11.5, 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-optional': true }, paint: { 'text-color': DARK ? '#cfcbe8' : '#3a3a40', 'text-halo-color': HALO, 'text-halo-width': 1.6 } });
     map.addSource('trains', { type: 'geojson', data: FC() });
     map.addSource('cars', { type: 'geojson', data: FC() });
     const op = (o) => ['case', ['==', ['get', 'dim'], 1], o * 0.3, o];
     const isR = (r) => ['==', ['get', 'r'], r];
     map.addLayer({ id: 'tr-halo', type: 'circle', source: 'trains', maxzoom: CARZ, filter: ['==', ['get', 'sel'], 1], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 13, 12, 22], 'circle-color': ['get', 'color'], 'circle-opacity': 0.28 } });
     map.addLayer({ id: 'tr-ring', type: 'circle', source: 'trains', maxzoom: 12, filter: ['==', ['get', 'dim'], 0], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 2.5, 9, 4, 12, 6.5], 'circle-color': ['get', 'color'], 'circle-stroke-color': '#111418', 'circle-stroke-width': 1.5 } });
-    map.addLayer({ id: 'tr-s', type: 'symbol', source: 'trains', minzoom: 12, maxzoom: CARZ, layout: { 'icon-image': ['concat', 'tr-', ['get', 'k']], 'icon-rotate': ['get', 'b'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'symbol-sort-key': ['get', 'sk'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 6, 0.36, 9, 0.52, 11, 0.66, CARZ, 0.86] }, paint: { 'icon-opacity': op(1) } });
+    map.addLayer({ id: 'tr-live', type: 'circle', source: 'trains', maxzoom: CARZ, filter: ['==', ['get', 'live'], 1], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 9, 12, 20], 'circle-color': '#14c972', 'circle-opacity': 0.28, 'circle-stroke-color': '#14c972', 'circle-stroke-width': 2 } });
+    map.addLayer({ id: 'tr-s', type: 'symbol', source: 'trains', minzoom: 12, maxzoom: CARZ, layout: { 'icon-image': ['concat', 'tr-', ['get', 'k']], 'icon-rotate': ['get', 'b'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'symbol-sort-key': ['get', 'sk'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 6, 0.3, 9, 0.46, 11, 0.66, CARZ, 0.95] }, paint: { 'icon-opacity': op(1) } });
     map.addLayer({ id: 'car-glow', type: 'line', source: 'cars', minzoom: CARZ, filter: isR('glow'), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 14, 12, 16, 16, 18, 34, 20, 130], 'line-opacity': 0.22 } });
     map.addLayer({ id: 'car-c', type: 'symbol', source: 'cars', minzoom: CARZ, filter: isR('car'), layout: { 'icon-image': ['get', 'ic'], 'icon-size': ['get', 'sz'], 'icon-rotate': ['get', 'b'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true }, paint: { 'icon-opacity': op(1) } });
-    map.addLayer({ id: 'car-n', type: 'symbol', source: 'cars', minzoom: CARZ, filter: ['all', isR('head'), ['!=', ['get', 'nm'], '']], layout: { 'text-field': ['get', 'nm'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-radial-offset': 1.6, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-justify': 'auto', 'text-max-width': 16, 'text-optional': true, 'text-padding': 3, 'symbol-sort-key': ['get', 'sk'] }, paint: { 'text-color': '#111418', 'text-halo-color': '#fff', 'text-halo-width': 2 } });
+    map.addLayer({ id: 'car-n', type: 'symbol', source: 'cars', minzoom: CARZ, filter: ['all', isR('head'), ['!=', ['get', 'nm'], '']], layout: { 'text-field': ['get', 'nm'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-radial-offset': 1.6, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-justify': 'auto', 'text-max-width': 16, 'text-optional': true, 'text-padding': 3, 'symbol-sort-key': ['get', 'sk'] }, paint: { 'text-color': INKC, 'text-halo-color': HALO, 'text-halo-width': 2 } });
+    try {
+      train3d = createTrainLayer(maplibregl, LIVERIES);
+      map.addLayer(train3d, 'car-n');
+      map.setPaintProperty('car-c', 'icon-opacity', 0); // the flat cars stay as click targets
+    } catch (e) { train3d = null; console.warn('3D trains unavailable', e); }
     // invisible hit target (click / hover), at the head at low zoom and the middle of the train at high zoom
     map.addLayer({ id: 'tr-c', type: 'circle', source: 'trains', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 6, 12, 11, 16, 18], 'circle-opacity': 0, 'circle-stroke-width': 0 } });
     map.addLayer({ id: 'tr-t', type: 'symbol', source: 'trains', minzoom: 10.5, maxzoom: CARZ, filter: ['==', ['get', 'dim'], 0], layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 10.5, 8.5, 14, 10], 'text-radial-offset': 1.25, 'text-variable-anchor': ['right', 'left', 'top', 'bottom'], 'text-optional': true, 'symbol-sort-key': ['get', 'sk'], 'text-padding': 1 }, paint: { 'text-color': ['get', 'tc'], 'text-halo-color': ['get', 'color'], 'text-halo-width': 2.4 } });
-    map.addLayer({ id: 'tr-n', type: 'symbol', source: 'trains', maxzoom: CARZ, layout: { 'text-field': ['get', 'nm'], 'text-font': ['Noto Sans Bold'], 'text-size': 11.5, 'text-radial-offset': 1.6, 'text-variable-anchor': ['left', 'right', 'top', 'bottom', 'top-left', 'bottom-right'], 'text-justify': 'auto', 'text-max-width': 16, 'text-optional': true, 'text-padding': 3, 'symbol-sort-key': ['get', 'sk'] }, paint: { 'text-color': '#1d1d22', 'text-halo-color': '#fff', 'text-halo-width': 2 } });
+    map.addLayer({ id: 'tr-n', type: 'symbol', source: 'trains', maxzoom: CARZ, layout: { 'text-field': ['get', 'nm'], 'text-font': ['Noto Sans Bold'], 'text-size': 11.5, 'text-radial-offset': 1.6, 'text-variable-anchor': ['left', 'right', 'top', 'bottom', 'top-left', 'bottom-right'], 'text-justify': 'auto', 'text-max-width': 16, 'text-optional': true, 'text-padding': 3, 'symbol-sort-key': ['get', 'sk'] }, paint: { 'text-color': INKC, 'text-halo-color': HALO, 'text-halo-width': 2 } });
     jplLayers();
     if (S.layers.terminals) setTimeout(setTerminals, 0);
     map.addSource('me', { type: 'geojson', data: FC() });
-    map.addLayer({ id: 'me', type: 'circle', source: 'me', paint: { 'circle-radius': 7, 'circle-color': '#2F7BF6', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
+    map.addLayer({ id: 'me-acc', type: 'circle', source: 'me', paint: { 'circle-radius': ['coalesce', ['get', 'accPx'], 18], 'circle-color': '#0B5ED7', 'circle-opacity': 0.14, 'circle-stroke-color': '#0B5ED7', 'circle-stroke-opacity': 0.35, 'circle-stroke-width': 1 } });
+    map.addLayer({ id: 'me', type: 'circle', source: 'me', paint: { 'circle-radius': 7, 'circle-color': '#0B5ED7', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2.5 } });
     const vsrc = Object.entries(map.getStyle().sources).find(([, s]) => s.type === 'vector')?.[0];
-    if (vsrc) map.addLayer({ id: 'b3d', type: 'fill-extrusion', source: vsrc, 'source-layer': 'building', minzoom: 13, layout: { visibility: 'none' }, paint: { 'fill-extrusion-color': '#DCDCE2', 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.8 } }, 'net');
+    if (vsrc) map.addLayer({ id: 'b3d', type: 'fill-extrusion', source: vsrc, 'source-layer': 'building', minzoom: 13, layout: { visibility: 'none' }, paint: { 'fill-extrusion-color': DARK ? '#21262d' : '#DCDCE2', 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.8 } }, 'net');
     for (const id of ['tr-c', 'car-c', 'st-c', 'lines']) {
       map.on('mouseenter', id, () => (map.getCanvas().style.cursor = 'pointer'));
       map.on('mouseleave', id, () => (map.getCanvas().style.cursor = ''));
@@ -289,7 +306,7 @@ function initMap() {
       };
       for (const id of ['tr-c', 'car-c']) { map.on('mousemove', id, hov); map.on('mouseleave', id, () => hoverPop.remove()); }
     }
-    map.on('dragstart', () => { if (S.follow) { S.follow = false; toast('Berhenti mengikuti kereta'); render(true); } });
+    map.on('dragstart', () => { if (S.follow) { S.follow = false; toast('Berhenti mengikuti kereta'); render(true); } if (gpsFollow) { gpsFollow = false; $('#b-locate')?.setAttribute('aria-pressed', 'false'); } });
     map.on('moveend', () => writeHash());
     applyLayers();
     if (S.detail) focusDetail(false);
@@ -324,7 +341,7 @@ function renderModes() {
   const n = {};
   for (const r of lastRunning) { const k = modeOf(lineOf(r.trip.line)); n[k] = (n[k] || 0) + 1; }
   const x = el.scrollLeft;
-  el.innerHTML = `<button type="button" data-mode="all" aria-pressed="${!S.modes.length}">Semua</button>` + MODES.map((m) => `<button type="button" data-mode="${m.k}" aria-pressed="${S.modes.includes(m.k)}" title="${esc(m.long)}" style="--c:${m.c}"><i></i>${m.t}${n[m.k] ? `<em>${n[m.k]}</em>` : ''}</button>`).join('');
+  el.innerHTML = `<button type="button" data-mode="all" aria-pressed="${!S.modes.length}">Semua</button>` + MODES.map((m) => `<button type="button" data-mode="${m.k}" aria-pressed="${S.modes.includes(m.k)}" title="${esc(m.long)}" style="--c:${m.c}"><i class="mdot" style="background:${m.c}" aria-hidden="true"></i>${m.t}${n[m.k] ? `<em>${n[m.k]}</em>` : ''}</button>`).join('');
   el.scrollLeft = x;
 }
 function setMode(k) {
@@ -347,6 +364,7 @@ function frame(now) {
   if (now - lastFrame < 1000 / target - 2) return;
   lastFrame = now;
   const t0 = performance.now();
+  updateMeMarker(z);
   const c = clock();
   const key = c.date + (E.kai ? 'k' : '') + (E.fr ? 'f' : '');
   if (now - actT > 1000 || key !== actKey) { act = E.active(c); actT = now; actKey = key; }
@@ -365,7 +383,7 @@ function drawTrains(run) {
   const w = b.getWest() - pad, e = b.getEast() + pad, s = b.getSouth() - pad, n = b.getNorth() + pad;
   const feats = [];
   const z = map.getZoom(), z13 = z >= 12.8, cars = z >= CARZ;
-  const cfe = [];
+  const cfe = [], models = [];
   // metres per CSS pixel (MapLibre uses 512 px tiles)
   const mpp = (78271.52 * Math.cos(map.getCenter().lat * Math.PI / 180)) / 2 ** z;
   const sc = Math.max(1, (CAR_PX * mpp) / 20);
@@ -385,13 +403,15 @@ function drawTrains(run) {
     const dim = (selLine && r.trip.line !== selLine) || (jTrips && !jTrips.has(r.trip.id)) ? 1 : 0;
     const k = stockKey(l);
     const lbl = isSel || (z13 && !dim) ? trainInfo(r.trip).label : '';
-    const props = { id: r.trip.id, date: r.trip.date, color: l.color, sel: isSel ? 1 : 0, dim };
+    const props = { id: r.trip.id, date: r.trip.date, color: l.color, sel: isSel ? 1 : 0, dim, live: !S.at && liveOf(r.trip.date, r.trip.id) ? 1 : 0 };
     let p = r.s.p;
     if (cars) {
       const st = STOCK[k];
       const tr = E.trail(r.trip, r.s, st.len * sc + 1);
       if (sc > 1) { for (let i = 0; i < tr.cum.length; i++) tr.cum[i] /= sc; }
+      const from = cfe.length;
       p = carFeatures(k, tr, { ...props, nm: lbl, sk: isSel ? 0 : dim ? 2 : 1 }, sc / (mpp * PXM), cfe);
+      if (train3d) for (let n2 = 0; n2 < st.cars.length; n2++) { const f = cfe[from + n2]; models.push({ id: `${r.trip.key}#${n2}`, p: f.geometry.coordinates, b: f.properties.b, car: st.cars[n2], scale: sc }); }
     }
     feats.push({ type: 'Feature', properties: { ...props, k, tc: l.text || '#fff', label: l.short.length > 3 ? '' : l.short, nm: lbl, sk: isSel ? 0 : dim ? 2 : 1, mv, b: br }, geometry: { type: 'Point', coordinates: p } });
     if (isSel) r.mid = p;
@@ -401,6 +421,7 @@ function drawTrains(run) {
   map.getSource('trains').setData(FC(feats));
   if (cars || drawTrains.hadCars) map.getSource('cars').setData(FC(cfe));
   drawTrains.hadCars = cars;
+  train3d?.setCars(models);
   if (S.follow && selRun && !map.isMoving()) map.jumpTo({ center: selRun.mid || selRun.s.p });
   if (S.card && selRun && selRun.trip.id === S.card.id) cardPop.setLngLat(selRun.s.p);
 }
@@ -454,12 +475,13 @@ function cardHtml(id, date, liveOnly = false) {
   const live = `<div class="nowl">${now}</div>${nxt}
     <div class="prog"><i style="width:${pct}%"></i></div>
     <div class="ends"><span>${fmt(trip.start)} ${st(0)}</span><span>${esc(vn.txt)}</span><span>${fmt(trip.end)} ${st(trip.sids.length - 1)}</span></div>`;
-  if (liveOnly) return live;
+  if (liveOnly) return liveBadge(trip) + live;
   return `<div id="tcard" class="tcard" style="--c:${esc(l.color)}" role="dialog" aria-label="${esc(i.name)}">
     <div class="th">${lb(l)}<div class="tt2"><b>${esc(i.name)}</b><span>${esc(i.num)} ke ${esc(trip.head)}</span></div><button type="button" class="x" data-act="card-close" aria-label="Tutup"><svg class="i"><use href="#i-x"/></svg></button></div>
-    <div id="tlive">${live}</div>
+    <div id="tlive">${liveBadge(trip)}${live}</div>
+    ${shareButton(trip)}
     ${formationHtml(stockKey(l), { women: womenCars(l), compact: true })}
-    <div class="acts"><button type="button" class="btn small primary" data-open="train:${esc(trip.id)}:${trip.date}">Jadwal &amp; detail</button><button type="button" class="btn small" data-act="card-top">Lihat dari atas</button></div></div>`;
+    <div class="acts"><button type="button" class="btn small primary" data-open="train:${esc(trip.id)}:${trip.date}">Jadwal &amp; detail</button><button type="button" class="btn small" data-act="card-top">Lihat 3D 🧊</button></div></div>`;
 }
 
 /** Zoom in on one train so every car is visible, and keep the map on it. */
@@ -470,7 +492,10 @@ function topView(id, date) {
   closeCard();
   S.detail = { type: 'train', id, date }; S.follow = false;
   render(); sheetTo('peek'); applyLayers();
-  map.easeTo({ center: st.p, zoom: 17.9, pitch: 0, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 }, offset: [0, innerWidth < 760 ? -70 : 0], duration: 1100 });
+  S.threeD = true;
+  $('#b-3d').setAttribute('aria-pressed', 'true');
+  if (map.getLayer('b3d')) map.setLayoutProperty('b3d', 'visibility', 'visible');
+  map.easeTo({ center: st.p, zoom: 18.9, pitch: 64, bearing: st.bearing + 58, padding: { top: 0, bottom: 0, left: 0, right: 0 }, offset: [0, innerWidth < 760 ? -70 : 0], duration: 1600 });
   map.once('moveend', () => { S.follow = true; });
   writeHash(true);
 }
@@ -691,21 +716,113 @@ function stationPop(id) {
 function homeView() {
   const c = clock(); lastRunning = E.running(c);
   const mine = lastRunning.filter((r) => lineOn(lineOf(r.trip.line)));
-  let h = `<p class="stamp"><b>${mine.length}</b> kereta sedang jalan · ${S.at ? 'waktu simulasi' : dayLabel(c.date).toLowerCase()} <span id="tick-now">${fmt(c.sec)}</span> WIB</p>`;
-  h += `<div class="shortcuts"><button type="button" class="btn" data-tab="jalur"><svg class="i"><use href="#i-train"/></svg>Cari nama kereta</button><button type="button" class="btn" data-act="locate"><svg class="i"><use href="#i-locate"/></svg>Stasiun terdekat</button></div>`;
+  const hour = Math.floor(c.sec / 3600);
+  const greet = hour < 4 ? 'Dini hari' : hour < 11 ? 'Pagi' : hour < 15 ? 'Siang' : hour < 19 ? 'Sore' : 'Malam';
+  const nLive = liveList().length;
+  let h = `<section class="hero"><p class="hi">${greet} · Pantau Kereta</p><p class="count"><b>${mine.length}</b><span>kereta berjalan<br><i id="tick-now">${fmt(c.sec)}</i> WIB${S.at ? ' · simulasi' : ''}</span></p>
+    <div class="hero-pills"><span class="hpill${nLive ? ' on' : ''}"><i></i>${nLive ? `${nLive} kereta terkalibrasi` : 'Mode jadwal resmi'}</span><button type="button" class="hpill" data-act="surprise">Lihat kereta 3D</button></div></section>`;
+  h += `<div class="tiles">
+    <button type="button" class="tile t1" data-act="ride"><span class="tic"><svg class="i"><use href="#i-live"/></svg></span><b>Lapor posisi kereta</b><span>Kalibrasi jadwal dari posisimu</span></button>
+    <button type="button" class="tile t2" data-act="locate"><span class="tic"><svg class="i"><use href="#i-locate"/></svg></span><b>Stasiun dekatku</b><span>Jadwal paling dekat</span></button>
+    <button type="button" class="tile t3" data-tab="rute"><span class="tic"><svg class="i"><use href="#i-route"/></svg></span><b>Cari rute</b><span>Dari mana ke mana</span></button>
+    <button type="button" class="tile t4" data-tab="jalur"><span class="tic"><svg class="i"><use href="#i-train"/></svg></span><b>Cari kereta</b><span>Nama atau nomor KA</span></button></div>`;
   if (!mine.length) {
     const nx = E.nextService(c);
     h += `<p class="hint"><b>Tidak ada kereta pilihanmu yang sedang jalan.</b> ${nx && lineOn(lineOf(nx.trip.line)) ? `Berikutnya ${esc(trainName(nx.trip))} pukul ${fmt(nx.trip.start)} dari ${esc(stOf(nx.trip.sids[0]).name)}.` : 'Ubah pilihan jenis kereta di atas peta.'}</p>`;
   }
+  const lv = lastRunning.filter((r) => !S.at && liveOf(r.trip.date, r.trip.id));
+  if (lv.length) h += `<div class="sech"><h2>Terkalibrasi penumpang</h2></div><div class="list">${lv.slice(0, 6).map((r) => trainRow(r.trip, r.s)).join('')}</div>`;
   h += favCard(c);
   const rep = latestReports(3);
-  if (rep) h += `<div class="sech"><h2>Kata penumpang</h2><button type="button" data-tab="lapor">Semua</button></div><div class="list">${rep}</div>`;
+  if (rep) h += `<div class="sech"><h2>Laporan penumpang</h2><button type="button" data-tab="lapor">Semua</button></div><div class="list">${rep}</div>`;
   if (S.recent.length) h += `<div class="sech"><h2>Terakhir dibuka</h2></div><div class="list">${S.recent.slice(0, 3).map((r) => recentRow(r)).join('')}</div>`;
   const runningNow = mine.map((r) => ({ r, nt: nextTime(r.trip, r.s) })).filter((x) => x.nt >= c.sec + (x.r.trip.date === c.date ? 0 : 86400) - 45).sort((a, b) => a.nt - b.nt).slice(0, 14).map((x) => x.r);
-  if (runningNow.length) h += `<div class="sech"><h2>Sedang jalan</h2><span>urut waktu henti berikutnya</span></div><div class="list">${runningNow.map((r) => trainRow(r.trip, r.s)).join('')}</div>`;
+  if (runningNow.length) h += `<div class="sech"><h2>Sedang berjalan</h2><span>henti terdekat dulu</span></div><div class="list">${runningNow.map((r) => trainRow(r.trip, r.s)).join('')}</div>`;
   if (S.kaiState === 'loading') h += `<p class="hint">Memuat jadwal KA jarak jauh…</p>`;
   if (S.kaiState === 'fail') h += `<p class="hint">Jadwal KA jarak jauh belum bisa dimuat. KRL, MRT, LRT, dan Bandara tetap tampil.</p>`;
   return h;
+}
+
+/* ---------- persistent schedule calibration from riders ---------- */
+function liveTag(t) {
+  const l = !S.at && liveOf(t.date, t.id);
+  return l ? `<em class="livetag${l.delay >= 120 ? ' late' : ''}">● ${esc(delayText(l.delay))}</em> ` : '';
+}
+function liveBadge(trip) {
+  const l = !S.at && liveOf(trip.date, trip.id);
+  if (!l) return `<div class="livebox"><svg class="i"><use href="#i-clock"/></svg><div><b>Posisi sesuai jadwal</b><span>belum ada laporan posisi penumpang</span></div></div>`;
+  const ageSec = Math.round(l.age + (Date.now() - l.got) / 1000);
+  return `<div class="livebox on"><span class="pulse"></span><div><b>Terkalibrasi · ${esc(delayText(l.delay))}</b><span>${l.riders} laporan · diperbarui ${esc(ageText(ageSec))}${l.local ? ' (lokal)' : ''}</span></div></div>`;
+}
+function shareButton(trip) {
+  if (!LIVE_ENABLED || trip.est || isFr(lineOf(trip.line))) return '';
+  const on = sharing()?.id === trip.id && sharing()?.date === trip.date;
+  const stopsOpts = trip.sids.map((sid) => `<option value="${esc(sid)}">${esc(stOf(sid)?.name || sid)}</option>`).join('');
+  const mainBtn = on
+    ? `<div class="acts grid"><button type="button" class="btn primary" data-act="share-nudge">Perbarui posisi</button><button type="button" class="btn" data-act="share-stop">Selesai lapor</button></div>`
+    : `<button type="button" class="btn wide live" data-act="share-start" data-id="${esc(trip.id)}" data-date="${trip.date}"><svg class="i"><use href="#i-live"/></svg>Saya di kereta ini · lapor posisi GPS</button>`;
+  const manualBox = `<form class="checkin-box" data-checkin="${esc(trip.id)}" data-date="${trip.date}" data-label="${esc(trainInfo(trip).short + ' → ' + trip.head)}">
+    <b>Atau lapor manual lewat stasiun</b>
+    <div class="rsend"><select class="stselect" name="stationId" aria-label="Pilih stasiun sekarang">${stopsOpts}</select><button type="submit">Lapor</button></div>
+  </form>`;
+  return mainBtn + manualBox;
+}
+function drawShareBar() {
+  const el = $('#sharebar'), s = sharing();
+  el.hidden = !s; app.toggleAttribute('data-sharing', !!s);
+  if (s) el.innerHTML = `<span class="pulse ${s.status}"></span><div><b>${esc(s.label)}</b><span>${esc(s.message)}</span></div><div class="sb-acts"><button type="button" data-act="share-nudge">Perbarui</button><button type="button" class="sb-done" data-act="share-stop">Selesai</button></div>`;
+}
+function modal(title, body) {
+  const el = $('#about');
+  el.innerHTML = `<div class="in"><div class="top"><h2>${title}</h2><button type="button" class="round" data-act="about-close" aria-label="Tutup"><svg class="i"><use href="#i-x"/></svg></button></div>${body}</div>`;
+  el.hidden = false;
+}
+function beginShare(id, date) {
+  const f = E.find(id, clock(), date); if (!f) return;
+  const err = startShare(id, f.trip.date, `${trainInfo(f.trip).short} → ${f.trip.head}`);
+  $('#about').hidden = true;
+  if (err) return toast(err);
+  if (S.at) { S.at = null; S.simJ = null; }
+  closeCard(); open('train', id, { date: f.trip.date }); sheetTo('peek'); drawShareBar();
+  S.follow = true;
+}
+/** "I'm on a train": match GPS fix against active trains to submit a persistent schedule calibration. */
+function ride() {
+  if (!navigator.geolocation) return toast('Perangkat ini tidak mendukung GPS');
+  const intro = '<p>Posisimu dicocokkan ke rel untuk mengkalibrasi selisih jadwal kereta. <b>Koordinatmu tidak disimpan</b>, hanya selisih waktunya yang tetap aktif hingga 3 jam walau GPS terputus.</p>';
+  modal('Lapor posisi kereta', `${intro}<div class="finding"><span class="pulse"></span>Mencari kereta di sekitarmu…</div>`);
+  startGpsWatch({ follow: false, silent: true });
+  navigator.geolocation.getCurrentPosition((pos) => {
+    if ($('#about').hidden) return;
+    const p = [pos.coords.longitude, pos.coords.latitude];
+    applyGpsFix(pos);
+    const c = jakartaClock(), found = [];
+    for (const a of E.active(c)) {
+      const l = lineOf(a.trip.line); if (!l || isFr(l) || a.trip.est) continue;
+      const m = matchTrip(E, a.trip, c.sec + a.off, p);
+      if (m && m.dist <= 500 && m.delay > -1200 && m.delay < 14400) found.push({ trip: a.trip, l, m, score: Math.abs(m.delay) + m.dist });
+    }
+    found.sort((a, b) => a.score - b.score);
+    modal('Pilih kereta yang kamu naiki', found.length
+      ? `${intro}<div class="list">${found.slice(0, 6).map(({ trip, l, m }) => `<button type="button" class="row" data-act="share-start" data-id="${esc(trip.id)}" data-date="${trip.date}">${lb(l)}<span class="main"><b>ke ${esc(trip.head)}</b><span>${esc(trainInfo(trip).short)} · ${esc(trainInfo(trip).num)} · ${esc(delayText(m.delay))}</span></span><svg class="i chev"><use href="#i-chev"/></svg></button>`).join('')}</div>`
+      : `<div class="empty"><div class="art"><svg class="i"><use href="#i-train"/></svg></div><b>Belum ada kereta yang cocok di dekat GPS</b>Kamu bisa membuka kereta secara manual lewat tab Kereta lalu lapor posisimu lewat nama stasiun.</div><button type="button" class="btn wide primary" data-act="ride">Cari lagi</button>`);
+  }, (e) => modal('Lokasi belum terbaca', `<p>${e.code === 1 ? 'Izin lokasi ditolak. Aktifkan izin lokasi di pengaturan browser, atau buka kereta manual lalu lapor lewat stasiun.' : 'GPS belum dapat sinyal.'}</p><button type="button" class="btn wide primary" data-act="ride">Coba lagi</button>`), { enableHighAccuracy: true, timeout: 12000, maximumAge: 5000 });
+}
+function surprise() {
+  const pool = E.running(clock()).filter((r) => { const l = lineOf(r.trip.line); return l && lineOn(l) && r.s.kind === 'run'; });
+  if (!pool.length) return toast('Belum ada kereta yang jalan sekarang');
+  const r = pool[Math.floor(Math.random() * pool.length)];
+  topView(r.trip.id, r.trip.date);
+}
+function welcome() {
+  if (LS.get('welcomed', false) || location.hash) return;
+  LS.set('welcomed', true);
+  modal('Selamat datang di Pantau Kereta', `<p>Pantau jadwal dan pergerakan KRL, MRT, LRT, Whoosh, hingga KA jarak jauh di satu peta.</p>
+    <ul class="steps"><li><span class="sic"><svg class="i"><use href="#i-train"/></svg></span><div><b>Ketuk kereta di peta</b><span>Lihat tujuan, stasiun berikutnya, formasi gerbong, dan model 3D.</span></div></li>
+    <li><span class="sic"><svg class="i"><use href="#i-locate"/></svg></span><div><b>GPS aktif otomatis</b><span>Titik lokasi biru mengikuti pergerakanmu secara langsung di peta.</span></div></li>
+    <li><span class="sic"><svg class="i"><use href="#i-live"/></svg></span><div><b>Lapor posisi saat di kereta</b><span>Kalibrasi keterlambatan kereta tetap berjalan walau GPS terputus.</span></div></li></ul>
+    <p class="credit">Tanpa laporan penumpang, posisi kereta dihitung dari jadwal resmi.</p>
+    <button type="button" class="btn wide primary" data-act="about-close">Mulai</button>`);
 }
 function nextTime(t, s) { if (s.kind === 'dwell') return t.dep[s.at]; const k = s.nextStop ?? s.next; return t.arr[k]; }
 function favCard(c) {
@@ -726,11 +843,11 @@ function trainRow(t, s) {
   const nx = s.kind === 'dwell' ? s.at : s.nextStop ?? s.next;
   const where = s.kind === 'dwell' ? `di ${stOf(t.sids[s.at]).name}` : `menuju ${stOf(t.sids[nx]).name}`;
   const tm = s.kind === 'dwell' ? t.dep[nx] : t.arr[nx];
-  return `<button type="button" class="row dep" style="--line:${esc(l.color)}" data-open="train:${esc(t.id)}:${t.date}"><span class="when"><b>${fmt(tm)}</b><span>${s.kind === 'dwell' ? 'berangkat' : 'tiba'}</span></span>${lb(l)}<span class="main"><b>${esc(t.head)}</b><span>${isFr(l) ? FRTAG + ' · ' : ''}${esc(where)} · ${esc(trainInfo(t).num)}</span></span></button>`;
+  return `<button type="button" class="row dep" style="--line:${esc(l.color)}" data-open="train:${esc(t.id)}:${t.date}"><span class="when"><b>${fmt(tm)}</b><span>${s.kind === 'dwell' ? 'berangkat' : 'tiba'}</span></span>${lb(l)}<span class="main"><b>${esc(t.head)}</b><span>${liveTag(t)}${isFr(l) ? FRTAG + ' · ' : ''}${esc(where)} · ${esc(trainInfo(t).num)}</span></span></button>`;
 }
 function depRow(d) {
   const t = d.trip, l = lineOf(t.line);
-  return `<button type="button" class="row dep" style="--line:${esc(l.color)}" data-open="train:${esc(t.id)}:${t.date}"><span class="when"><b>${fmt(d.dep)}</b><span class="${d.wait < 300 ? 'soon' : ''}">${mins(d.wait)}</span></span>${lb(l)}<span class="main"><b>${esc(t.head)}</b><span>${isFr(l) ? FRTAG + ' · ' : ''}${esc(trainInfo(t).short)} · ${esc(trainInfo(t).num)}</span></span></button>`;
+  return `<button type="button" class="row dep" style="--line:${esc(l.color)}" data-open="train:${esc(t.id)}:${t.date}"><span class="when"><b>${fmt(d.dep)}</b><span class="${d.wait < 300 ? 'soon' : ''}">${mins(d.wait)}</span></span>${lb(l)}<span class="main"><b>${esc(t.head)}</b><span>${liveTag(t)}${isFr(l) ? FRTAG + ' · ' : ''}${esc(trainInfo(t).short)} · ${esc(trainInfo(t).num)}</span></span></button>`;
 }
 const tag = (l) => (l.sched === 'frequency' ? '<span class="badge est">Perkiraan</span>' : l.freqDays ? '<span class="badge real">Jadwal hari kerja</span><span class="badge est">Akhir pekan perkiraan</span>' : '<span class="badge real">Jadwal resmi</span>');
 
@@ -800,7 +917,7 @@ function stationsView() {
   return h || `<div class="empty"><b>Stasiun tidak ditemukan</b>Coba cari namanya, misalnya Manggarai atau Gambir.</div>`;
 }
 
-function srcNote(l) { const k = srcOf(l); return `<div class="note${k === 'freq' ? ' est' : ''}">${SRC[k](l)} Posisi di peta dihitung dari jadwal di atas rel OpenStreetMap, bukan GPS. Keterlambatan tidak terlihat.</div>`; }
+function srcNote(l) { const k = srcOf(l); return `<div class="note${k === 'freq' ? ' est' : ''}">${SRC[k](l)} Posisi di peta dihitung dari jadwal di atas rel OpenStreetMap. Keterlambatan hanya terlihat bila ada penumpang yang membagikan GPS.</div>`; }
 
 function datePicker(date) {
   const c = clock();
@@ -929,7 +1046,7 @@ function speedSection(trip, t, l) {
   const mid = T0 + (T1 - T0) / 2;
   const xl = [[T0, 'start'], [mid, 'middle'], [T1, 'end']].map(([tt, a]) => `<text x="${X(tt)}" y="${H - 3}" text-anchor="${a}">${fmt(Math.round(tt))}</text>`).join('');
   const cx = t >= T0 && t <= T1 ? X(t).toFixed(1) : -10;
-  let h = `<div class="sech"><h2>Kecepatan</h2><span>perkiraan dari jadwal, bukan GPS</span></div>`;
+  let h = `<div class="sech"><h2>Kecepatan</h2><span>perkiraan dari jadwal</span></div>`;
   h += `<div class="facts f3 spdf"><div class="fact"><span>Sekarang</span><b id="spd-now">${esc(vn.txt)}</b></div><div class="fact"><span>Rata-rata (dengan berhenti)</span><b>${kmh(sp.avg, l)} km/j</b></div><div class="fact"><span>Rata-rata saat jalan</span><b>${kmh(sp.runAvg, l)} km/j</b></div><div class="fact"><span>Puncak perkiraan</span><b>≈ ${kmh(sp.vmax, l)} km/j</b></div><div class="fact"><span>Jarak di rel</span><b>${(sp.D / 1000).toFixed(sp.D < 1e4 ? 1 : 0)} km</b></div><div class="fact"><span>Waktu tempuh</span><b>${dur(sp.T)}</b></div></div>`;
   h += `<figure class="spchart" style="--c:${esc(l.color)}"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Grafik perkiraan kecepatan ${esc(trainInfo(trip).name)} sepanjang perjalanan">${grid}<polygon points="${X(T0)},${Y(0)} ${line} ${X(T1)},${Y(0)}" class="ar"/><polyline points="${line}" class="ln"/>${ticks}${xl}<line id="spd-cur" x1="${cx}" x2="${cx}" y1="4" y2="${H - B}" class="cur"/></svg>
   <figcaption>km/j menurut waktu · garis kecil = stasiun berhenti · garis putus = sekarang. Dihitung dari jarak rel OpenStreetMap dan waktu jadwal dengan profil percepatan/pengereman khas ${esc(SYS_LABEL[l.sys] || 'kereta')}${isFr(l) && l.vmax ? `, dibatasi ${l.vmax} km/j (batas kecepatan tertinggi kereta ini di GAPEKA)` : ''}; jadwal dibulatkan per menit, jadi angka per segmen bisa meleset.</figcaption></figure>`;
@@ -941,8 +1058,10 @@ function trainDetail(id) {
   const hasPass = trip.flags.some((x) => !(x & 1));
   const info = trainInfo(trip);
   let h = `<div class="dhead">${lb(l)}<div class="t"><b>${esc(info.name)}</b><span>${esc(info.num)} · ${esc(info.type)}</span></div></div>`;
+  h += `<div class="showroom" id="showroom" data-k="${stockKey(l)}"><span>Geser untuk memutar · ${esc(STOCK[stockKey(l)].model)}</span></div>`;
+  h += `<div id="livebox">${liveBadge(trip)}</div>${shareButton(trip)}`;
   h += `<div class="card white"><b id="train-status">${trainStatus(id, S.detail.date)}</b><div class="prog" style="--c:${esc(l.color)}"><i id="train-prog" style="width:${Math.round((s ? s.progress : t > trip.end ? 1 : 0) * 100)}%"></i></div><span class="credit">${trip.est ? '<span class="badge est">Perkiraan</span>' : '<span class="badge real">Jadwal resmi</span>'} ${dateNice(trip.date)} · ${dayLabel(trip.date)} · ${fmt(trip.start)}–${fmt(trip.end)} (${dur(trip.end - trip.start)})</span></div>`;
-  h += `<div class="acts grid"><button type="button" class="btn small primary" data-act="top-view"><svg class="i"><use href="#i-train"/></svg>Lihat dari atas</button><button type="button" class="btn small" data-act="follow"><svg class="i"><use href="#i-follow"/></svg>${S.follow ? 'Mengikuti' : 'Ikuti di peta'}</button><button type="button" class="btn small" data-act="sim-train"><svg class="i"><use href="#i-play"/></svg>Putar cepat</button><button type="button" class="btn small" data-act="share"><svg class="i"><use href="#i-share"/></svg>Bagikan</button></div>`;
+  h += `<div class="acts grid"><button type="button" class="btn small primary" data-act="top-view"><svg class="i"><use href="#i-train"/></svg>Lihat 3D di peta</button><button type="button" class="btn small" data-act="follow"><svg class="i"><use href="#i-follow"/></svg>${S.follow ? 'Mengikuti' : 'Ikuti di peta'}</button><button type="button" class="btn small" data-act="sim-train"><svg class="i"><use href="#i-play"/></svg>Putar cepat</button><button type="button" class="btn small" data-act="share"><svg class="i"><use href="#i-share"/></svg>Bagikan</button></div>`;
   h += `<div class="sech"><h2>Susunan rangkaian</h2></div>${formationHtml(stockKey(l), { women: womenCars(l) })}`;
   const stops = trip.sids.map((sid, i) => ({ sid, i })).filter(({ i }) => S.showPass || trip.flags[i] & 1);
   h += `<div class="sech"><h2>Jadwal &amp; prediksi tiba</h2><span>${trip.flags.filter((x) => x & 1).length} berhenti${hasPass ? ` · ${trip.flags.filter((x) => !(x & 1)).length} dilewati` : ''}</span></div>`;
@@ -954,7 +1073,7 @@ function trainDetail(id) {
     const vl = i > 0 && stop ? legMax(trip, i, l) : '';
     return `<button type="button" class="stop${stop ? '' : ' passing'}" data-i="${i}" data-open="station:${esc(sid)}"><span class="nm">${esc(stOf(sid).name)}<small class="eta"></small>${vl ? `<small class="vleg">maks. ≈ ${vl} km/j dari stasiun sebelumnya</small>` : ''}</span>${tm}</button>`;
   }).join('')}</div>`;
-  h += `<span class="credit">Prediksi tiba dihitung dari jadwal, bukan dari posisi GPS kereta. ${hasPass ? 'Waktu bertanda ~ ditaksir dari jarak. ' : ''}Nomor peron belum tersedia di data terbuka.</span>`;
+  h += `<span class="credit">Prediksi tiba dihitung dari jadwal${f.live ? ', digeser sesuai GPS penumpang' : ''}. ${hasPass ? 'Waktu bertanda ~ ditaksir dari jarak. ' : ''}Nomor peron belum tersedia di data terbuka.</span>`;
   h += `<div class="facts f2"><div class="fact wide"><span>Tujuan</span><b>${esc(trip.head)}</b></div><div class="fact"><span>Dari</span><b>${esc(stOf(trip.sids[0]).name)}</b></div><div class="fact"><span>Berangkat → tiba</span><b>${fmt(trip.start)} → ${fmt(trip.end)}</b></div>${info.cls ? `<div class="fact"><span>Kelas</span><b>${esc(info.cls)}</b></div>` : ''}<div class="fact"><span>Berhenti</span><b>${trip.flags.filter((x) => x & 1).length} stasiun</b></div></div>`;
   if (isFr(l)) h += `<div class="card frinfo"><b>KA barang · tidak mengangkut penumpang</b><div class="facts f2"><div class="fact"><span>Kategori (GAPEKA)</span><b>${esc(fcatName(l))}</b></div><div class="fact"><span>Muatan &amp; pemilik barang</span><b>Tidak tercantum di GAPEKA</b></div>${l.vmax ? `<div class="fact"><span>Batas kecepatan di GAPEKA</span><b>≤ ${l.vmax} km/j</b></div>` : ''}${l.near?.length ? `<div class="fact wide"><span>Dekat ujung rute, menurut OpenStreetMap</span><b>${l.near.map((n) => `${esc(n[1])}${n[2] && !n[1].includes(n[2]) ? ' · ' + esc(n[2]) : ''} <small>(${(n[4] / 1000).toFixed(1).replace('.', ',')} km dari St. ${esc(n[3])})</small>`).join('<br>')}</b></div>` : ''}</div><span class="credit">Nomor, nama, asal–tujuan, dan jam dari GAPEKA 2026. Bentuk rangkaian, warna gerbong, dan foto hanya ilustrasi tipe yang umum dipakai. ${l.near?.length ? ' Tempat di dekat ujung rute diambil dari tag OSM dan hanya petunjuk, bukan bukti jenis muatan.' : ''} KA barang tidak bisa dipilih di perencana perjalanan.</span></div>`;
   h += speedSection(trip, t, l);
@@ -1016,7 +1135,7 @@ function planView() {
     return h + '</div>';
   }
   h += `<div class="pwhen"><button type="button" class="chip" data-act="when-now" aria-pressed="${P.time == null}">Berangkat sekarang</button><label class="dfield"><span>Tanggal</span><input type="date" data-plan="date" value="${date}"></label><label class="dfield"><span>Jam</span><input type="time" data-plan="time" value="${fmt(sec).replace('.', ':')}"></label></div></div>`;
-  if (!P.from || !P.to) return h + `<div class="note">Pilih stasiun asal dan tujuan, atau ketuk stasiun di peta setelah memilih kolom. Sepur Live mencari kereta yang paling cepat sampai menurut jadwal, termasuk pindah antara KRL, MRT, LRT, KA Bandara, Skytrain, Whoosh, dan KA antarkota.</div>`;
+  if (!P.from || !P.to) return h + `<div class="note">Pilih stasiun asal dan tujuan, atau ketuk stasiun di peta setelah memilih kolom. Kami cariin kereta yang paling cepat sampai menurut jadwal, termasuk pindah antara KRL, MRT, LRT, KA Bandara, Skytrain, Whoosh, dan KA antarkota.</div>`;
   if (!S.planRes) return h;
   if (!S.planRes.length) return h + `<div class="empty"><b>Belum ada perjalanan yang cocok</b>Tidak ada rangkaian kereta dalam 36 jam setelah waktu ini${S.kaiState !== 'ok' ? ' (jadwal antarkota masih dimuat)' : ''}. Coba waktu lain.</div>`;
   h += `<div class="sech"><h2>Pilihan perjalanan</h2><span>${dateNice(S.planAt.date)} · mulai ${fmt(S.planAt.sec)}</span></div><div class="list" id="plan-res">`;
@@ -1157,6 +1276,8 @@ function render(keep) {
   if (keep) { const fo = $('#view .form ol'); if (fo && fx) fo.scrollLeft = fx; pbody.scrollTop = top; const w = $('.ttwrap'); if (w && tts) w.scrollLeft = tts; } else pbody.scrollTop = 0;
   document.title = S.detail ? `${title()} · Pantau Kereta` : 'Pantau Kereta · Peta & Jadwal Kereta Indonesia';
   if (S.detail?.type === 'train') updateEta();
+  const sr = $('#showroom');
+  if (sr) showroom(sr, sr.dataset.k, STOCK[sr.dataset.k], LIVERIES);
   const pq = $('#pick-q');
   if (pq) { pq.focus({ preventScroll: true }); pq.setSelectionRange(pq.value.length, pq.value.length); }
 }
@@ -1250,7 +1371,7 @@ const pane = $('#pane');
 let sheetState = 'peek';
 function sheetY(st) {
   const H = pane.getBoundingClientRect().height || innerHeight;
-  return st === 'full' ? 0 : st === 'half' ? Math.round(H * 0.45) : Math.max(0, H - 172);
+  return st === 'full' ? 0 : st === 'half' ? Math.round(H * 0.45) : Math.max(0, H - 176);
 }
 function sheetTo(st) { if (innerWidth >= 760) return; sheetState = st; app.dataset.sheet = st; pane.style.setProperty('--sheet-y', sheetY(st) + 'px'); }
 function bindSheet() {
@@ -1269,16 +1390,83 @@ function bindSheet() {
 
 /* ---------- UI bindings ---------- */
 function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (el.hidden = true), 2400); }
-function netState() { const off = navigator.onLine === false; $('#banner').hidden = !off; $('#live-badge').textContent = off ? 'Offline · jadwal' : 'Menurut jadwal'; }
+function netState() { const off = navigator.onLine === false; $('#banner').hidden = !off; $('#live-badge').textContent = off ? 'Offline · pakai jadwal' : 'Jadwal & kalibrasi penumpang'; }
 
-function locate() {
-  if (!navigator.geolocation) return toast('Browser ini tidak bisa membaca lokasi');
-  toast('Mencari lokasimu…');
-  navigator.geolocation.getCurrentPosition((pos) => {
-    const p = [pos.coords.longitude, pos.coords.latitude];
-    S.me = p; map.getSource('me')?.setData(FC([{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } }]));
-    open('near', 'me', { p, label: 'Di dekatmu' });
-  }, (e) => toast(e.code === 1 ? 'Izin lokasi ditolak. Nyalakan di pengaturan browser.' : 'Lokasimu belum ketemu. Coba lagi sebentar.'), { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+let gpsWatchId = null, gpsFollow = false, meTarget = null, meDisplay = null, meAcc = 25;
+
+function applyGpsFix(pos) {
+  const p = [pos.coords.longitude, pos.coords.latitude];
+  S.me = p;
+  meTarget = p;
+  meAcc = Number.isFinite(pos.coords.accuracy) ? Math.min(pos.coords.accuracy, 500) : 25;
+  if (!meDisplay) {
+    meDisplay = [...p];
+    pushMeGeo(map?.getZoom() ?? 13);
+  }
+}
+
+function pushMeGeo(z) {
+  if (!meDisplay || !map?.getSource('me')) return;
+  const mpp = (156543.03392 * Math.cos((meDisplay[1] * Math.PI) / 180)) / Math.pow(2, z);
+  const accPx = Math.max(12, Math.min(80, meAcc / Math.max(0.1, mpp)));
+  map.getSource('me').setData(FC([{ type: 'Feature', properties: { accPx }, geometry: { type: 'Point', coordinates: meDisplay } }]));
+}
+
+function updateMeMarker(z) {
+  if (!meTarget || !meDisplay) return;
+  const dx = meTarget[0] - meDisplay[0], dy = meTarget[1] - meDisplay[1];
+  if (Math.abs(dx) > 1e-7 || Math.abs(dy) > 1e-7) {
+    meDisplay = [meDisplay[0] + dx * 0.22, meDisplay[1] + dy * 0.22];
+    if (gpsFollow && map) map.easeTo({ center: meDisplay, duration: 250 });
+  }
+  pushMeGeo(z);
+}
+
+function startGpsWatch({ follow = true, openNear = false, silent = false } = {}) {
+  if (!navigator.geolocation) { if (!silent) toast('Browser ini tidak bisa membaca lokasi'); return; }
+  gpsFollow = follow;
+  $('#b-locate')?.setAttribute('aria-pressed', String(follow));
+  let first = true;
+  if (gpsWatchId != null) {
+    if (meTarget) {
+      if (follow && map) map.easeTo({ center: meTarget, zoom: Math.max(map.getZoom(), 14), duration: 500 });
+      if (openNear) open('near', 'me', { p: meTarget, label: 'Di dekatmu' });
+    }
+    return;
+  }
+  if (!silent) toast('Mengaktifkan pelacakan GPS…');
+  gpsWatchId = navigator.geolocation.watchPosition(
+    (pos) => {
+      applyGpsFix(pos);
+      if (first) {
+        first = false;
+        if (follow && map) map.easeTo({ center: meTarget, zoom: Math.max(map.getZoom(), 14), duration: 600 });
+        if (openNear) open('near', 'me', { p: meTarget, label: 'Di dekatmu' });
+      }
+    },
+    (e) => {
+      if (e.code === 1) {
+        if (gpsWatchId != null) { navigator.geolocation.clearWatch(gpsWatchId); gpsWatchId = null; }
+        gpsFollow = false;
+        $('#b-locate')?.setAttribute('aria-pressed', 'false');
+        if (!silent) toast('Izin lokasi ditolak. Nyalakan di pengaturan browser.');
+      } else if (!silent && first) {
+        toast('Mencari sinyal GPS…');
+      }
+    },
+    { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 },
+  );
+}
+
+function tryAutoGps() {
+  if (!navigator.geolocation || !navigator.permissions?.query) return;
+  navigator.permissions.query({ name: 'geolocation' }).then((st) => {
+    if (st.state === 'granted') startGpsWatch({ follow: false, silent: true });
+  }).catch(() => {});
+}
+
+function locate(openNear = true) {
+  startGpsWatch({ follow: true, openNear });
 }
 
 const LEGIMG = {};
@@ -1317,10 +1505,10 @@ function aboutSheet() {
   <li><b>MRT Jakarta:</b> ${SRC['shiori-mrt']()}</li>
   <li><b>LRT Jakarta, LRT Jabodebek, Skytrain:</b> data terbuka ${A_SH}. Waktu tiba di stasiun akhir ditaksir.</li>
   <li><b>Whoosh:</b> <span class="badge est">Perkiraan</span> dari pola frekuensi yang diumumkan KCIC. Jadwal resminya belum tersedia sebagai data terbuka.</li>
-  <li>Posisi dan prediksi tiba dihitung dari jadwal di atas geometri rel OpenStreetMap. <b>Ini bukan GPS</b>; keterlambatan dan gangguan tidak terlihat. Nomor peron belum ada di sumber data mana pun.</li></ul>
+  <li>Posisi dan prediksi tiba dihitung dari jadwal di atas geometri rel OpenStreetMap. Operator tidak membuka data GPS kereta. Kereta bertanda <b>LIVE</b> dikoreksi dengan GPS penumpang yang sukarela berbagi (belum diverifikasi operator); sisanya murni jadwal. Nomor peron belum ada di sumber data mana pun.</li></ul>
   <h3>Perencana perjalanan</h3><p>Rute dihitung di perangkatmu dengan Connection Scan Algorithm atas semua jadwal di atas. KA barang tidak dipakai karena tidak mengangkut penumpang. Pindah kereta di stasiun yang sama minimal 3 menit; jalan kaki ke stasiun yang terhubung dihitung dari jaraknya.</p>
   <h3>Peta</h3><p>Data peta © kontributor OpenStreetMap (ODbL). Tile vektor dari OpenFreeMap. Pencarian tempat oleh Photon (komoot).</p>
-  <h3>Privasi</h3><p>Tidak ada akun, tidak ada pelacakan. Stasiunku, riwayat, rute, dan pilihan lapisan disimpan hanya di browser ini.</p>
+  <h3>Privasi</h3><p>Tidak ada akun. Lokasi hanya dikirim saat kamu menekan bagikan GPS; yang disimpan cuma selisih waktu kereta, bukan koordinatmu, dan dihapus otomatis. Stasiunku, riwayat, rute, dan pilihan lapisan disimpan hanya di browser ini.</p>
   <p class="credit">Tidak berafiliasi dengan KAI, KAI Commuter, MRT Jakarta, LRT Jakarta, KCIC, atau InJourney. Kode sumber: <a href="https://github.com/podsni/sepur-live" target="_blank" rel="noopener">github.com/podsni/sepur-live</a> (MIT).</p></div>`;
   el.hidden = false;
 }
@@ -1360,6 +1548,13 @@ function bindUI() {
     else if (a === 'all-trips') { S.allTrips = !S.allTrips; render(true); }
     else if (a === 'card-follow') { S.follow = !S.follow; if (S.follow) { const f = E.find(S.card.id, clock(), S.card.date); const st = f && E.state(f.trip, f.t); if (st) map.easeTo({ center: st.p, zoom: Math.max(map.getZoom(), 13), duration: 600 }); } toast(S.follow ? 'Peta ikut bergerak bersama kereta ini' : 'Berhenti mengikuti'); tick(); }
     else if (a === 'back') back();
+    else if (a === 'ride') ride();
+    else if (a === 'surprise') surprise();
+    else if (a === 'share-start') beginShare(t.dataset.id, t.dataset.date);
+    else if (a === 'share-nudge') { nudgeShare(); drawShareBar(); }
+    else if (a === 'share-stop') { stopShare(); drawShareBar(); toast('GPS dimatikan · kalibrasi posisi kereta tetap aktif.'); }
+    else if (a === 'share-retract') { retractShare(); drawShareBar(); toast('Laporan posisi dibatalkan.'); }
+    else if (a === 'theme') { try { localStorage.setItem('pantau-kereta:theme', DARK ? 'light' : 'dark'); } catch {} location.reload(); }
     else if (a === 'about') aboutSheet();
     else if (a === 'about-close') $('#about').hidden = true;
     else if (a === 'locate') locate();
@@ -1390,6 +1585,20 @@ function bindUI() {
     else if (a === 'fav') { S.fav = S.fav === S.detail.id ? null : S.detail.id; LS.set('fav', S.fav); toast(S.fav ? 'Disimpan sebagai stasiunku' : 'Stasiunku dilepas'); render(true); }
     else if (a === 'follow') { S.follow = !S.follow; toast(S.follow ? 'Peta ikut bergerak bersama kereta ini' : 'Berhenti mengikuti'); render(true); }
   });
+  document.addEventListener('submit', async (e) => {
+    const f = e.target.closest?.('form[data-checkin]');
+    if (!f) return;
+    e.preventDefault();
+    const sid = new FormData(f).get('stationId');
+    if (!sid) return;
+    const btn = f.querySelector('[type=submit]');
+    if (btn) btn.disabled = true;
+    const res = await checkInStation(f.dataset.checkin, f.dataset.date, f.dataset.label, String(sid));
+    if (btn) btn.disabled = false;
+    if (res.error) return toast(res.error);
+    toast(`Posisi kereta dikalibrasi (${delayText(res.delay)})`);
+    render(true);
+  });
   document.addEventListener('change', (e) => {
     const k = e.target.dataset?.layer; if (k === 'jpl') { setJPL(e.target.checked); return; } if (k === 'terminals') { S.layers.terminals = e.target.checked; setTerminals(); applyLayers(); return; }
     if (k) { S.layers[k] = e.target.checked; applyLayers(); return; }
@@ -1410,7 +1619,7 @@ function bindUI() {
   $('#search').addEventListener('submit', (e) => { e.preventDefault(); const first = view.querySelector('[data-open],[data-place]'); first?.click(); q.blur(); });
   $('#qx').onclick = () => { q.value = ''; S.q = ''; $('#qx').hidden = true; render(); q.focus(); };
   $('#b-zin').onclick = () => map.zoomIn(); $('#b-zout').onclick = () => map.zoomOut();
-  $('#b-locate').onclick = locate;
+  $('#b-locate').onclick = () => locate(false);
   $('#b-3d').onclick = (e) => {
     S.threeD = !S.threeD; e.currentTarget.setAttribute('aria-pressed', String(S.threeD));
     if (map.getLayer('b3d')) map.setLayoutProperty('b3d', 'visibility', S.threeD ? 'visible' : 'none');

@@ -17,6 +17,16 @@ Turunan dari proyek terbuka [podsni/sepur-live](https://github.com/podsni/sepur-
 
 ---
 
+## 🚌 Bus, BRT, JakLingko & Angkot
+
+| Cakupan | Sumber | Isi |
+| --- | --- | --- |
+| TransJakarta, Mikrotrans/JakLingko, Transjabodetabek | GTFS resmi PT Transportasi Jakarta | rute, halte, tarif, jarak antar bus |
+| Kota lain, angkot, LRT Palembang, rel luar Jawa | OpenStreetMap (ODbL) | lintasan dan halte yang sudah dipetakan, tanpa jadwal |
+| Trans Semarang | Dokumen trayek Dishub Kota Semarang | daftar koridor resmi |
+
+Perbarui data: `node scripts/build-transit.mjs` (butuh `unzip`).
+
 ## ✨ Fitur Utama
 
 ### 1. Mesin Jadwal & Jalur Akurat Bebas Tabrakan (`sched.js` & `tracks.js`)

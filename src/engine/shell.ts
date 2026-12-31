@@ -18,6 +18,7 @@ export const SHELL = `<svg width="0" height="0" style="position:absolute" aria-h
 <symbol id="i-follow" viewBox="0 0 24 24"><path d="M12 2l8 19-8-4-8 4z"/></symbol>
 <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 2l11 19H1zm-1 7v6h2V9zm0 8v2h2v-2z"/></symbol>
 <symbol id="i-train" viewBox="0 0 24 24"><path d="M7 2h10a4 4 0 0 1 4 4v9a3 3 0 0 1-2.4 2.94L20 21h-2.2l-1.3-3H7.5l-1.3 3H4l1.4-3.06A3 3 0 0 1 3 15V6a4 4 0 0 1 4-4zm-2 5v4h14V7zm2.5 6.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></symbol>
+<symbol id="i-bus" viewBox="0 0 24 24"><path d="M6 2h12a3 3 0 0 1 3 3v12a2 2 0 0 1-1 1.73V21a1 1 0 0 1-1 1h-1.5a1 1 0 0 1-1-1v-2h-9v2a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-2.27A2 2 0 0 1 3 17V5a3 3 0 0 1 3-3zM5 6v5h14V6zm2.5 7.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></symbol>
 <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 1 7 7c0 5-7 13-7 13S5 14 5 9a7 7 0 0 1 7-7zm0 4.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></symbol>
 <symbol id="i-route" viewBox="0 0 24 24"><path d="M6 2a3 3 0 0 1 1 5.83V13a3 3 0 0 0 3 3h4a5 5 0 0 1 4.9 4H17a3 3 0 0 0-3-2h-4a5 5 0 0 1-5-5V7.83A3 3 0 0 1 6 2zm0 2a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm12 0a3 3 0 0 1 3 3c0 2.2-3 5.5-3 5.5S15 9.2 15 7a3 3 0 0 1 3-3zm0 2a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></symbol>
 <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 3l4 4-1.4 1.4L8 6.8V17H6V6.8L4.4 8.4 3 7zm10 18l-4-4 1.4-1.4 1.6 1.6V7h2v10.2l1.6-1.6L21 17z"/></symbol>
@@ -33,7 +34,7 @@ export const SHELL = `<svg width="0" height="0" style="position:absolute" aria-h
   <div class="map" id="map" role="region" aria-label="Peta kereta"></div>
 
   <div class="mob-bar" id="mob-bar">
-    <button type="button" class="mob-search" data-act="mob-search" aria-label="Cari stasiun, kereta, atau nomor KA"><svg class="i"><use href="#i-search"/></svg><span>Cari stasiun, kereta, atau nomor KA…</span></button>
+    <button type="button" class="mob-search" data-act="mob-search" aria-label="Cari stasiun, halte, rute, atau nomor KA"><svg class="i"><use href="#i-search"/></svg><span>Cari stasiun, halte, rute, atau KA…</span></button>
   </div>
 
   <button type="button" class="pane-toggle" id="b-pane" aria-label="Tampilkan atau sembunyikan panel samping" title="Sembunyikan / tampilkan panel"><svg class="i"><use href="#i-back"/></svg></button>
@@ -66,12 +67,13 @@ export const SHELL = `<svg width="0" height="0" style="position:absolute" aria-h
   <div class="jlegf" id="jlegf" aria-label="Legenda perlintasan sebidang"></div>
   <div class="layers" id="layers" hidden role="dialog" aria-label="Lapisan peta"></div>
 
-  <div class="modes" id="modes" role="group" aria-label="Filter jenis kereta"></div>
+  <div class="modes" id="modes" role="group" aria-label="Filter moda transportasi"></div>
 
   <div class="sharebar" id="sharebar" role="status" hidden></div>
 
   <nav class="tabs" role="tablist" aria-label="Menu utama">
       <button type="button" role="tab" data-tab="peta" aria-selected="true"><svg class="i" aria-hidden="true"><use href="#i-pin"/></svg><span>Peta</span></button>
+      <button type="button" role="tab" data-tab="transum" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-bus"/></svg><span>Bus</span></button>
       <button type="button" role="tab" data-tab="jalur" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-train"/></svg><span>Kereta</span></button>
       <button type="button" role="tab" data-tab="stasiun" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-station"/></svg><span>Stasiun</span></button>
       <button type="button" role="tab" data-tab="rute" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-route"/></svg><span>Rute</span></button>

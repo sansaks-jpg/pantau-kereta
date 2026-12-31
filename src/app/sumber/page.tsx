@@ -5,15 +5,20 @@ import SumberChecker from "@/components/SumberChecker";
 export const metadata: Metadata = { title: "Status sumber data · Pantau Kereta" };
 
 const SNAPSHOTS = [
-  ["podsni/sepur-live", "Basis aplikasi ini: engine posisi, perencana rute, geometri rel OSM", "MIT, data ODbL"],
-  ["open-krl/pipeline", "Jadwal KRL lin Merak", "CC BY 4.0"],
-  ["transportforbandung/Gapeka-parser", "KA antarkota, commuter daerah, bandara, dan barang (GAPEKA 2026 Jawa)", "Dokumen publik KAI"],
+  ["https://gtfs.transjakarta.co.id/files/file_gtfs.zip", "GTFS resmi PT Transportasi Jakarta", "TransJakarta & Mikrotrans/JakLingko: rute, halte, tarif, jadwal & headway resmi (CC BY 4.0)", "CC BY 4.0"],
+  ["https://data.commute.shiorilabs.id/docs", "ShioriLabs Commute Data API", "Headway TransJakarta terukur per jam (OBSERVED), jadwal KRL/MRT/LRT/Skytrain, dan data transfer antarmoda", "ODbL 1.0"],
+  ["https://www.openstreetmap.org/copyright", "OpenStreetMap", "Bus, BRT kota, angkot, LRT Palembang, dan rel luar Jawa (dipetakan komunitas, dilengkapi jam operasional resmi)", "ODbL 1.0"],
+  ["https://github.com/podsni/sepur-live", "podsni/sepur-live", "Basis aplikasi ini: engine posisi, perencana rute, geometri rel OSM", "MIT, data ODbL"],
+  ["https://github.com/open-krl/pipeline", "open-krl/pipeline", "Jadwal KRL lin Merak", "CC BY 4.0"],
+  ["https://github.com/transportforbandung/Gapeka-parser", "transportforbandung/Gapeka-parser", "KA antarkota, commuter daerah, bandara, dan barang (GAPEKA 2026 Jawa)", "Dokumen publik KAI"],
 ];
 
 const REJECTED = [
   ["Comuline API", "Masih merespons, tetapi contoh data Manggarai bertanda November 2024 dan kodenya tidak diubah sejak Maret 2025. Tidak dipakai."],
   ["api-partner.krl.co.id", "Endpoint stasiun yang dipakai proyek-proyek lama menjawab 404 saat diperiksa. Tidak dipakai."],
-  ["GPS kereta real-time", "Tidak ditemukan sumber terbuka. Karena itu posisi di peta selalu dihitung dari jadwal."],
+  ["ModaHub (modahub.petakpeta.com)", "Cakupannya luas, tetapi ketentuannya melarang penyalinan basis data. Tidak dipakai."],
+  ["Backend internal Tije / Mitra Darat", "Feed GPS mentah bus TransJakarta (tijeapi/MQTT) & Kemenhub Mitra Darat memakai autentikasi aplikasi internal / enkripsi AES-256-CBC khusus operator, bukan API publik terbuka. Sebagai gantinya, posisi bus dihitung secara real-time dari GTFS resmi, headway terukur API publik ShioriLabs, dan jadwal operasional resmi dengan label sumber transparan."],
+  ["GPS kereta real-time", "Tidak ditemukan sumber terbuka resmi. Karena itu posisi kereta dihitung dari jadwal dan dikalibrasi oleh laporan GPS penumpang."],
 ];
 
 export default function Sources() {
@@ -36,9 +41,9 @@ export default function Sources() {
         <SumberChecker />
         <h2 className={h2}>Salinan yang disertakan di aplikasi</h2>
         <ul>
-          {SNAPSHOTS.map(([repo, use, license]) => (
+          {SNAPSHOTS.map(([url, repo, use, license]) => (
             <li key={repo} className="border-b border-[#D5D8DC] py-3">
-              <a href={`https://github.com/${repo}`} target="_blank" rel="noopener noreferrer" className="font-semibold underline underline-offset-4">
+              <a href={url} target="_blank" rel="noopener noreferrer" className="font-semibold underline underline-offset-4">
                 {repo}
               </a>
               <p className="text-sm text-[#4F5660]">

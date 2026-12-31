@@ -29,6 +29,14 @@ const C = {
   bagasi: { b: '#E9EBEE', s1: '#24398F', s2: '#F7941D' },
   tertutup: { b: '#7A6A58', s1: '#6A5B4B', s2: '#55493C' },
   hopper: { b: '#8C9198', s1: '#6F747B', s2: '#A9AEB4' },
+  // road & regional multi-modal transit liveries
+  tj: { b: '#F5F7FA', s1: '#1E5AA8', s2: '#00AEEF', cab: '#1E5AA8' },
+  tjbrt: { b: '#F5F7FA', s1: '#1B4F9C', s2: '#E1251B', cab: '#1B4F9C' },
+  jaklingko: { b: '#F7FAFC', s1: '#00A0C6', s2: '#1E5AA8', cab: '#00A0C6' },
+  brt: { b: '#F4F6F9', s1: '#0B7A75', s2: '#F59E0B', cab: '#0B7A75' },
+  bus: { b: '#F4F6F9', s1: '#5B5F97', s2: '#A5B4FC', cab: '#5B5F97' },
+  angkot: { b: '#C2571A', s1: '#E5E9F0', s2: '#1F2937', cab: '#C2571A' },
+  lrtplm: { b: '#EEF1F6', s1: '#C8102E', s2: '#F2A900', cab: '#C8102E', nose: 1.7, nw: 0.86 },
 };
 
 export const LIVERIES = C;

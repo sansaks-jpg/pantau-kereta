@@ -283,13 +283,194 @@ function wagon(car, v) {
   return { parts, lights: [] };
 }
 
+/* ---------- road vehicles: BRT, articulated bus, JakLingko Mikrotrans, city bus, angkot ---------- */
+function roadWheels(parts, zs, halfTrack, r = 0.48, width = 0.26) {
+  for (const z of zs) {
+    for (const s of [-1, 1]) {
+      const x = s * halfTrack;
+      parts.push(cyl(r, width, '#1d222b', x, r, z, 'x', 14));
+      parts.push(cyl(r * 0.56, width + 0.03, '#c4cbd6', x, r, z, 'x', 10));
+      parts.push(cyl(r * 0.2, width + 0.05, '#555d6b', x, r, z, 'x', 8));
+    }
+  }
+}
+
+function busTexture(L, v, opts) {
+  const TW = 512, TH = 256;
+  const c = document.createElement('canvas'); c.width = TW; c.height = TH;
+  const g = c.getContext('2d');
+  const px = (m) => (m / L) * TW;
+  const both = (x, w, a, b, col, r = 0) => {
+    g.fillStyle = col;
+    for (const y of [TH * (1 - b), TH * a]) {
+      g.beginPath();
+      if (g.roundRect) g.roundRect(x, y, w, TH * (b - a), r); else g.rect(x, y, w, TH * (b - a));
+      g.fill();
+    }
+  };
+  g.fillStyle = v.b || '#F5F7FA'; g.fillRect(0, 0, TW, TH);
+  // Subtle roof panel tone
+  g.fillStyle = 'rgba(30,36,48,0.10)'; g.fillRect(0, TH * 0.37, TW, TH * 0.26);
+  // Dark lower skirt + bold side livery bands
+  both(0, TW, 0, 0.045, DARK);
+  both(0, TW, 0.045, opts.bandTop ?? 0.165, v.s1 || '#1E5AA8');
+  if (v.s2) both(0, TW, (opts.bandTop ?? 0.165) + 0.005, (opts.bandTop ?? 0.165) + 0.025, v.s2);
+  // Continuous tinted passenger windows
+  const wx0 = px(opts.winFrom ?? 0.9), wx1 = TW - px(opts.winTo ?? 0.6);
+  both(wx0, wx1 - wx0, 0.19, 0.31, GLASS, 6);
+  both(wx0 + 4, wx1 - wx0 - 8, 0.275, 0.295, 'rgba(170,220,255,0.42)');
+  // Window mullions
+  const step = px(opts.mullion ?? 1.7);
+  for (let x = wx0 + step; x < wx1 - 6; x += step) both(x, 4, 0.188, 0.312, v.b || '#F5F7FA');
+  // Passenger doors
+  for (const f of opts.doors || [0.16, 0.56]) {
+    const dw = px(opts.doorW ?? 1.15);
+    const x = Math.max(wx0, Math.min(wx1 - dw, wx0 + (wx1 - wx0) * f - dw / 2));
+    both(x - 2, dw + 4, 0.03, 0.315, DARK, 3);
+    both(x, dw, 0.04, 0.305, v.b || '#F5F7FA', 2);
+    both(x + dw * 0.1, dw * 0.35, 0.14, 0.29, GLASS, 2);
+    both(x + dw * 0.55, dw * 0.35, 0.14, 0.29, GLASS, 2);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+function busVehicle(car, v) {
+  const k = car.kind;
+  const isArticRear = k === 'bus_artic_r';
+  const isArticFront = k === 'bus_artic_f';
+  const isCity = k === 'bus_city';
+  const L = car.len || (isArticFront ? 10.2 : isArticRear ? 7.4 : isCity ? 9.4 : 11.8);
+  const Wb = isCity ? 2.38 : 2.58;
+  const Hb = isCity ? 2.48 : 2.75;
+  const base = 0.44;
+  const roof = base + Hb;
+  const parts = [], lights = [];
+
+  const { body, cap } = loft(L, isArticRear ? 'flat' : 'cab', isArticRear ? 0.2 : 0.75, 'flat', 0.25, Wb, Hb, base);
+  const frontCol = v.cab || v.s1 || '#1E5AA8';
+  parts.push(cap('front', isArticRear ? DARK : v.b || '#F5F7FA'), cap('back', isArticFront ? DARK : v.s1 || '#1E5AA8'));
+
+  // Underbody chassis & bumpers
+  parts.push(box(Wb - 0.18, 0.26, L - 0.3, DARK, 0, base - 0.06, 0));
+  if (!isArticRear) parts.push(box(Wb + 0.04, 0.32, 0.38, DARK, 0, base + 0.12, -L / 2 + 0.08));
+  if (!isArticFront) parts.push(box(Wb + 0.04, 0.32, 0.34, DARK, 0, base + 0.12, L / 2 - 0.06));
+
+  // Wheels
+  const wheelZs = isArticRear ? [L / 2 - 2.3] : [-L / 2 + 2.25, L / 2 - (isArticFront ? 1.85 : 2.65)];
+  roadWheels(parts, wheelZs, Wb / 2 - 0.14, 0.47, 0.26);
+
+  // Rooftop AC fairing pod
+  const acL = L * (isArticRear ? 0.42 : 0.44);
+  parts.push(box(Wb * 0.68, 0.32, acL, '#d8dee8', 0, roof + 0.14, isArticRear ? 0 : 0.2));
+  parts.push(box(Wb * 0.56, 0.08, acL * 0.7, '#4c5463', 0, roof + 0.31, isArticRear ? 0 : 0.2));
+
+  // Articulation rubber bellows
+  if (isArticFront) parts.push(box(Wb * 0.86, Hb * 0.88, 0.95, '#2b303a', 0, base + Hb * 0.46, L / 2 + 0.42));
+
+  // Front windshield, LED destination board, side mirrors & headlights
+  if (!isArticRear) {
+    const zf = -L / 2 - 0.03;
+    parts.push(box(Wb * 0.88, Hb * 0.52, 0.1, GLASS, 0, base + Hb * 0.62, zf));
+    parts.push(box(Wb * 0.9, 0.34, 0.11, frontCol, 0, base + Hb * 0.26, zf));
+    // Side mirrors
+    for (const s of [-1, 1]) {
+      parts.push(box(0.28, 0.06, 0.08, DARK, s * (Wb / 2 + 0.12), base + Hb * 0.72, zf + 0.25));
+      parts.push(box(0.1, 0.34, 0.14, DARK, s * (Wb / 2 + 0.24), base + Hb * 0.62, zf + 0.18));
+    }
+    // Amber LED route number / destination sign
+    lights.push(box(Wb * 0.66, 0.24, 0.06, '#ffbe2e', 0, base + Hb * 0.91, zf - 0.02));
+    // Headlights
+    headlights(lights, zf - 0.04, Wb * 0.36, base + 0.34, '#fff7c4');
+  }
+  // Rear window & taillights
+  if (!isArticFront) {
+    const zr = L / 2 + 0.03;
+    parts.push(box(Wb * 0.78, Hb * 0.34, 0.08, GLASS, 0, base + Hb * 0.68, zr));
+    headlights(lights, zr + 0.03, Wb * 0.38, base + 0.48, '#ff3535');
+  }
+
+  const texture = busTexture(L, v, {
+    bandTop: k === 'bus_brt' || isArticFront || isArticRear ? 0.155 : 0.175,
+    doors: isArticRear ? [0.5] : isCity ? [0.18, 0.72] : [0.16, 0.56],
+    doorW: isCity ? 0.95 : 1.18,
+    mullion: isCity ? 1.55 : 1.75,
+  });
+  return { body, texture, parts, lights };
+}
+
+function vanVehicle(car, v) {
+  const isMikro = car.kind === 'mikrotrans';
+  const L = car.len || (isMikro ? 5.2 : 4.5);
+  const Wv = isMikro ? 1.88 : 1.74;
+  const Hv = isMikro ? 1.78 : 1.66;
+  const base = 0.35;
+  const roof = base + Hv;
+  const parts = [], lights = [];
+
+  const bodyCol = isMikro ? (v.b || '#F7FAFC') : (v.s1 || v.b || '#C2571A');
+  const stripeCol = isMikro ? (v.s1 || '#00A0C6') : (v.b || '#F1F5F9');
+  const accentCol = isMikro ? (v.s2 || '#1E5AA8') : (v.s2 || '#1F2937');
+
+  // Main cabin body + lower livery wrap
+  parts.push(box(Wv, Hv * 0.52, L * 0.88, bodyCol, 0, base + Hv * 0.26, L * 0.04));
+  parts.push(box(Wv + 0.03, Hv * 0.24, L * 0.88, stripeCol, 0, base + Hv * 0.14, L * 0.04));
+  parts.push(box(Wv + 0.04, 0.1, L * 0.88, accentCol, 0, base + Hv * 0.28, L * 0.04));
+  // Upper cabin & roof
+  parts.push(box(Wv * 0.94, Hv * 0.46, L * 0.8, isMikro ? '#F7FAFC' : '#E8EDF2', 0, base + Hv * 0.74, L * 0.08));
+  // Compact front hood/nose
+  parts.push(box(Wv * 0.94, Hv * 0.46, L * 0.2, isMikro ? stripeCol : bodyCol, 0, base + Hv * 0.24, -L * 0.41));
+  // Raked front windshield (rotate locally first, then translate into position)
+  const wind = paint(new THREE.BoxGeometry(Wv * 0.86, Hv * 0.46, 0.09), GLASS);
+  wind.rotateX(-0.28);
+  wind.translate(0, base + Hv * 0.68, -L * 0.36);
+  parts.push(wind);
+  // Side wrap-around windows
+  for (const s of [-1, 1]) {
+    parts.push(box(0.06, Hv * 0.34, L * 0.68, GLASS, s * (Wv * 0.475), base + Hv * 0.72, L * 0.08));
+  }
+  // Rear window
+  parts.push(box(Wv * 0.74, Hv * 0.34, 0.07, GLASS, 0, base + Hv * 0.72, L * 0.485));
+  // Bumpers & grille
+  parts.push(box(Wv + 0.05, 0.24, 0.22, DARK, 0, base + 0.08, -L * 0.49));
+  parts.push(box(Wv + 0.05, 0.22, 0.18, DARK, 0, base + 0.08, L * 0.48));
+  parts.push(box(Wv * 0.56, 0.18, 0.08, DARK, 0, base + 0.3, -L * 0.51));
+
+  // Roof AC pod on Mikrotrans JakLingko, or classic angkot roof sign
+  if (isMikro) {
+    parts.push(box(Wv * 0.6, 0.22, L * 0.34, '#d9e0ea', 0, roof + 0.08, L * 0.08));
+    lights.push(box(Wv * 0.52, 0.15, 0.06, '#38bdf8', 0, roof - 0.06, -L * 0.32));
+  } else {
+    parts.push(box(Wv * 0.52, 0.16, 0.24, '#ffffff', 0, roof + 0.06, -L * 0.22));
+    lights.push(box(Wv * 0.46, 0.12, 0.05, '#fde047', 0, roof + 0.06, -L * 0.34));
+  }
+
+  // Wheels
+  roadWheels(parts, [-L * 0.31, L * 0.3], Wv / 2 - 0.09, 0.34, 0.2);
+
+  // Lights
+  headlights(lights, -L * 0.51, Wv * 0.34, base + 0.34, '#fff7c4');
+  headlights(lights, L * 0.49, Wv * 0.35, base + 0.36, '#ff3535');
+
+  return { parts, lights };
+}
+
 const cache = new Map();
-/** A ready-to-place group for one car; geometry and textures are shared between clones. */
+/** A ready-to-place group for one car or road vehicle; geometry and textures are shared between clones. */
 export function buildCar(car, v) {
-  const id = `${car.liv}|${car.kind}|${car.len}|${car.end || ''}|${car.panto ? 1 : 0}|${car.nose || 0}`;
+  const colSig = v ? `${v.b || ''}_${v.s1 || ''}_${v.s2 || ''}` : '';
+  const id = `${car.liv}|${car.kind}|${car.len}|${car.end || ''}|${car.panto ? 1 : 0}|${car.nose || 0}|${colSig}`;
   let proto = cache.get(id);
   if (!proto) {
-    const r = car.kind === 'loco' ? locomotive(car, v) : ['tank', 'container', 'flat', 'hopper'].includes(car.kind) ? wagon(car, v) : passenger(car, v);
+    const k = car.kind;
+    let r;
+    if (k === 'loco') r = locomotive(car, v);
+    else if (['tank', 'container', 'flat', 'hopper'].includes(k)) r = wagon(car, v);
+    else if (k === 'bus_brt' || k === 'bus_city' || k === 'bus_artic_f' || k === 'bus_artic_r') r = busVehicle(car, v);
+    else if (k === 'mikrotrans' || k === 'angkot') r = vanVehicle(car, v);
+    else r = passenger(car, v);
     const inner = new THREE.Group();
     if (r.body) inner.add(new THREE.Mesh(r.body, new THREE.MeshLambertMaterial({ map: r.texture })));
     if (r.parts.length) inner.add(new THREE.Mesh(mergeGeometries(r.parts.map((g) => (g.index ? g.toNonIndexed() : g))), lambert));
@@ -330,7 +511,7 @@ export function createTrainLayer(maplibregl, liveries, onBeforeRender = null) {
     const unit = origin.meterInMercatorCoordinateUnits();
     const seen = new Set();
     for (const it of list) {
-      const v = liveries[it.car.liv];
+      const v = it.car.v || liveries[it.car.liv] || liveries.tj;
       let o = pool.get(it.id);
       if (!o) { o = buildCar(it.car, v); pool.set(it.id, o); scene.add(o); }
       const mc = maplibregl.MercatorCoordinate.fromLngLat(it.p, 0);

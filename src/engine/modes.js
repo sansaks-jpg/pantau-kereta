@@ -1,8 +1,13 @@
 // The train types a user can pick. One definition shared by the chips, map, lists and boards.
 export const MODES = [
+  { k: 'tj', t: 'TransJakarta', long: 'TransJakarta BRT, non-BRT & Transjabodetabek', c: '#1E5AA8' },
+  { k: 'jaklingko', t: 'JakLingko', long: 'Mikrotrans JakLingko', c: '#00A0C6' },
+  { k: 'brt', t: 'BRT Kota', long: 'BRT kota lain (Trans Jogja, Trans Semarang, dll.)', c: '#0B7A75' },
+  { k: 'angkot', t: 'Angkot', long: 'Angkot & angkutan kota', c: '#C2571A' },
+  { k: 'bus', t: 'Bus', long: 'Bus kota & pengumpan lain', c: '#5B5F97' },
   { k: 'krl', t: 'KRL', long: 'KRL Commuter Line', c: '#D61F26' },
   { k: 'mrt', t: 'MRT', long: 'MRT Jakarta', c: '#C41230' },
-  { k: 'lrt', t: 'LRT', long: 'LRT Jakarta & Jabodebek', c: '#E05A1E' },
+  { k: 'lrt', t: 'LRT', long: 'LRT Jakarta, Jabodebek & Palembang', c: '#E05A1E' },
   { k: 'kjj', t: 'Jarak Jauh', long: 'Kereta Api Jarak Jauh (KAJJ)', c: '#1E4E8C' },
   { k: 'lokal', t: 'Lokal', long: 'KA lokal & commuter daerah', c: '#2A7B6F' },
   { k: 'bandara', t: 'Bandara', long: 'KA Bandara & Skytrain', c: '#C98A00' },

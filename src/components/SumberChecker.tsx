@@ -33,6 +33,18 @@ const SOURCES: Source[] = [
       return latest ? `Data Manggarai diperbarui ${day(latest.replace(" ", "T") + "Z")}` : "";
     },
   },
+  {
+    name: "ShioriLabs commute API (TransJakarta Headway)",
+    use: "Headway terukur (OBSERVED) TransJakarta per jam untuk sinkronisasi posisi bus live",
+    license: "ODbL 1.0",
+    home: "https://data.commute.shiorilabs.id/docs",
+    probe: "https://api.commute.shiorilabs.id/stations/TJ/H00275P/headway",
+    read: (b) => {
+      const rows = (JSON.parse(b).data || []) as { line: string; headwayS: number | null; basis?: string }[];
+      const obs = rows.filter((r) => r.headwayS != null).length;
+      return obs ? `${obs} koridor aktif terukur di Halte Kota` : "Respons aktif";
+    },
+  },
   { name: "OpenFreeMap", use: "Peta dasar", license: "Data OSM (ODbL)", home: "https://openfreemap.org", probe: "https://tiles.openfreemap.org/styles/positron" },
   { name: "Photon (Komoot)", use: "Pencarian nama tempat", license: "Data OSM (ODbL)", home: "https://photon.komoot.io", probe: "https://photon.komoot.io/api/?q=manggarai&limit=1" },
 ];
